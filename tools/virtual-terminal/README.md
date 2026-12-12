@@ -1,43 +1,161 @@
 # CATS Virtual Terminal
 
-A hardware-free stand-in for the ESP32 + PN532 reader. It reproduces the
-firmware's request byte for byte — same body, same HMAC-SHA256 signature, same
-`ingest-tap` endpoint — so the scanning flow can be demonstrated and tested on a
-laptop.
+A hardware-free stand-in for the ESP32 + PN532 reader. It runs the full card
+flow — encode a virtual card, then scan it for enrollment or attendance — from
+a laptop.
 
-Two views:
+## Purpose
 
-1. **Detail encoding** — type the three fields printed on a student card
-   (school ID, first name, last name). The terminal assigns the next virtual ID
-   (`UID-0000`, `UID-0001`, …) and keeps the payload.
-2. **Detail scanning** — choose a virtual ID, then either **encode it to the
-   student masterlist** (sends `student_info`, needs Registration Mode) or
-   **check attendance** (sends the UID only, needs Scanning Mode).
+The real terminal is two things: a card reader and an HMAC signer. Nothing in
+the request proves a physical card was present — `ingest-tap` verifies the HMAC,
+looks up `device_mac` in `devices`, and then applies exactly the same
+mode/enrollment rules as a real tap. This tool reproduces that request, so the
+scanning flow can be exercised without an ESP32, a PN532 or a MIFARE card.
 
-The virtual ID increment is persisted in `data/cards.json`, so a restart
-continues at `UID-0002` rather than reusing `UID-0000`.
+Use it to:
+
+- **Test the tap path end to end** — enrollment, attendance, duplicates,
+  unknown cards, not-enrolled cards, no-active-mode.
+- **Demo the system** — open Registration Mode in the dashboard, encode a
+  virtual card, tap it, and watch the roster update live.
+- **Work on the frontend or backend** away from the hardware bench.
+- **Verify the firmware contract** — same body, same signature, same endpoint,
+  so a regression in the signing scheme shows up here first.
+- **Provision cards from the dashboard** — it implements the encoder-bridge
+  endpoints (`GET /health`, `POST /encode`), so the Encode Card page works
+  against it with no reader attached.
+
+What it does **not** do: open sessions or switch room modes. Those are the
+instructor's Start/Stop controls, and the backend still enforces them.
+
+## How it fits
 
 ```
-UID-0000 → normalised by the backend to D0000
-UID-0001 → D0001
+Dashboard Encode Card page ──▶ POST /encode   ──▶ virtual card UID-0002
+                                      │
+View 2 (scan) ──▶ sign MAC+ts+UID ────┴──────▶ ingest-tap ──▶ Postgres
+                                                                   │
+                                                                   ▼
+                                                    dashboard roster (realtime)
 ```
 
-The backend strips non-hex characters and uppercases, exactly as
-`ingest-tap` does. The terminal signs the *unmodified* UID (`UID-0000`), which
-is what the signature covers.
+## Requirements
 
-## Run
+- Node.js 20 or newer. No `npm install`, no dependencies — it uses only the
+  standard library.
+- A reachable Supabase project for live mode. Mock mode needs nothing.
+
+## Quick start
 
 ```bash
+cd tools/virtual-terminal
 node server.mjs
-# CATS Virtual Terminal → http://127.0.0.1:8787
 ```
 
-No install step: it uses only Node's standard library (Node 20+).
+Open <http://127.0.0.1:8787>.
 
-With no `.env`, it starts in **mock mode**: responses are simulated locally
-(`ok`, `duplicate`, `unknown_card`, `not_enrolled`) so the whole UI can be
-rehearsed offline.
+With no `.env` the terminal starts in **mock mode**: responses are simulated
+locally, so both views work offline. To hit the real backend, see
+[Live mode](#live-mode).
+
+## How to use
+
+### View 1 — Detail encoding
+
+This is the software equivalent of writing JSON to a MIFARE card.
+
+1. Type the three fields printed on the student card: **School ID**, **First
+   name**, **Last name**.
+2. The panel shows the **next virtual ID** — `UID-0000` for the first card,
+   then `UID-0001`, `UID-0002`, … The counter is stored server-side, so a
+   restart continues where you left off.
+3. The hint under the form shows the payload size against the 336-byte MIFARE
+   budget. Over-budget or empty fields are rejected with a message.
+4. Press **Encode virtual card**. The card appears in the wallet on the right
+   and the next ID advances.
+5. Press **Scan it** on the success banner to jump to View 2 with that card
+   already selected — or switch tabs and pick any card.
+
+Each wallet row shows the virtual ID, student name, school ID and encode time.
+The wallet is the only place these cards exist; nothing is written to the
+database until a card is tapped.
+
+### View 2 — Detail scanning
+
+This is the reader.
+
+1. **Choose a virtual ID** from the list. The reader panel shows the card as
+   *presented*, with its ID and the normalised form the backend will store
+   (`UID-0000` → `D0000`).
+2. Choose what the room is doing:
+   - **Encode to student masterlist** — sends `student_info` (school ID, first
+     name, last name) along with the UID. Requires **Registration Mode** in the
+     dashboard. The first tap creates Student + Card + Enrollment.
+   - **Check attendance** — sends the UID only. Requires **Scanning Mode**. The
+     backend resolves the enrollment and stamps Present or Late.
+3. Read the result panel. It shows the outcome, the time and round-trip
+   duration, a plain-language explanation, and the raw JSON under **Request
+   result**.
+4. Repeat the tap to see duplicate handling; every scan is listed in the
+   **Scan log** for the session.
+
+The reader always signs the request server-side with `DEVICE_PSK` — the key
+never reaches the browser.
+
+#### Testing edge cases
+
+Open **Test an unregistered UID** under the card list:
+
+- Type any UID (e.g. `DEADBEEF`) and choose **Check attendance** →
+  `not_enrolled`.
+- Choose **Encode to masterlist** → `unknown_card` (there is no student payload
+  behind an unregistered UID).
+- Tap an enrolled card twice → `duplicate`.
+- Tap while the room has no active mode → `no_active_mode` (live mode only;
+  mock mode assumes the room is open).
+
+The custom UID field sends the string you type (trimmed), signed the same way,
+so it is also useful for checking UID normalisation (lowercase, punctuation).
+
+### What the results mean
+
+| Result | Meaning |
+|---|---|
+| `ok` + `enrolled: true` | Student + card + enrollment created (or re-attached) for the room's course. |
+| `ok` + `attendance_status: "present"` | Attendance stamped Present. |
+| `ok` + `attendance_status: "late"` | Attendance stamped Late — the tap is past the slot's `late_after_minutes`. |
+| `duplicate` | Card already enrolled, or already marked for this session. The second tap is ignored. |
+| `unknown_card` | The UID has no student behind it. Encode it first. |
+| `not_enrolled` | The student exists but has no active enrollment in the room's course. |
+| `no_active_mode` | Nobody started Registration or Scanning for that room. |
+| `HTTP 4xx/5xx` | The terminal could not complete the tap; the raw body is shown. |
+| `HTTP 526` | The Supabase project is paused (or Cloudflare cannot reach the origin). Unpause it or use mock mode. |
+
+### Viewing virtual IDs on the backend
+
+The edge function strips everything that is not a hex character and uppercases
+the rest, so `UID-0000` is stored as `D0000`. The terminal signs the
+*unmodified* string (`UID-0000`) because that is what the signature covers, and
+the backend normalises only after verification. Both forms are shown in the UI
+so there is no confusion when querying:
+
+```sql
+select nfc_uid, student_id from student_cards order by nfc_uid;
+-- D0000, D0001, D0002, …
+```
+
+## Mock mode vs live mode
+
+| | Mock | Live |
+|---|---|---|
+| Trigger | No `SUPABASE_URL`/`DEVICE_PSK`, or `MOCK=1` | Both set |
+| Network | None | `POST /functions/v1/ingest-tap` |
+| Results | Simulated locally: `ok`, `duplicate`, `not_enrolled`, `unknown_card` | Whatever the backend returns |
+| Roster update | No (nothing is written) | Yes, via realtime |
+| Good for | UI work, demos, classroom walkthroughs | Real flow verification |
+
+The badge in the top bar shows which mode is active; the gear icon opens
+settings with the device MAC, a connection test, and **Reset terminal**.
 
 ## Live mode
 
@@ -47,11 +165,9 @@ cp .env.example .env
 node server.mjs
 ```
 
-`DEVICE_PSK` must be the same secret the `ingest-tap` function was deployed
-with. It stays on the server; the browser never sees it.
-
-The device MAC must exist in `devices.device_id`. The room is derived from that
-row, so the laptop does not have to be in the room:
+`DEVICE_PSK` must match the secret the `ingest-tap` function was deployed with.
+The device MAC must exist in `devices.device_id`; the room is derived from that
+row, so the laptop does not have to be in the room.
 
 ```sql
 insert into devices (device_id, room) values
@@ -59,59 +175,102 @@ insert into devices (device_id, room) values
   ('AA:BB:CC:DD:EE:02', 'Room 302');
 ```
 
-Change the MAC in the terminal settings (top-right gear) to scan as a terminal
-in another room.
+Change the MAC under the gear icon to scan as a terminal in another room. The
+`room` value links the terminal to the course timetable (`coursesApi` matches
+courses to devices by room), so it must match the room names used in the
+dashboard.
 
-## Works as the dashboard's encoder bridge
+### Configuration
 
-The dashboard's Encode Card page talks to `http://localhost:8787/encode`. This
-server implements the same contract, so that page works with no ESP32:
+| Variable | Default | Purpose |
+|---|---|---|
+| `SUPABASE_URL` | — | Project base URL, no trailing slash. Enables live mode. |
+| `DEVICE_PSK` | — | HMAC secret shared with the firmware and `ingest-tap`. Enables live mode. |
+| `DEFAULT_DEVICE_MAC` | `AA:BB:CC:DD:EE:01` | Starting MAC; the gear icon overrides it per browser. |
+| `MOCK` | — | `1` forces mock mode even when credentials exist. |
+| `PORT` | `8787` | HTTP port. |
+| `HOST` | `127.0.0.1` | Bind address. Keep it loopback. |
+
+## Using it as the dashboard's encoder bridge
+
+The dashboard's **Encode Card** page talks to a reader at
+`VITE_ENCODER_URL` (default `http://localhost:8787`) over two endpoints:
 
 - `GET /health` → `{ "ok": true, "nfcpy": true, "reader": true, "virtual": true }`
 - `POST /encode` → assigns the next virtual UID and returns
   `{ ok, uid, school_id, first_name, last_name, bytes_json, … }`
 
-If you also run `tools/encoder_server.py`, give this terminal another port
-(`PORT=8788 node server.mjs`) and point `VITE_ENCODER_URL` at it. The page
-caches the address in `localStorage`, so it can be overridden from its reader
-field.
+Both are implemented here, so:
 
-## What it does not do
+1. Start the terminal: `node server.mjs`.
+2. Open the dashboard's **Encode Card** page and submit a student.
+3. The page reports success and the card appears in the terminal's wallet,
+   ready to scan in View 2.
 
-- It never opens a session or switches room modes. Those are the instructor's
-  Start/Stop controls in the dashboard. A tap with no active mode returns
-  `no_active_mode`, exactly like real hardware.
-- It does not write card UIDs to MIFARE tags; the virtual wallet is local.
-- It always signs correctly. Negative authentication cases (wrong/missing
-  signature, ±30 s clock skew) need a raw client — see `test/terminal.test.mjs`
-  for the exact payload and HMAC construction.
-
-## Test it
+If you also run `tools/encoder_server.py` (the real USB-reader bridge), it owns
+port 8787. Give the virtual terminal another port and point the page at it:
 
 ```bash
+PORT=8788 node server.mjs
+```
+
+The page caches the reader address in `localStorage`, and its reader field
+accepts `http://localhost:8788`.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Badge says **Mock mode** but you set credentials | `.env` is read from the tool's directory; restart the server after editing it. |
+| `HTTP 526` from the backend | Supabase project is paused, or the origin is unreachable. Unpause it or use mock mode. |
+| `Signature rejected` | `DEVICE_PSK` differs from the deployed secret. |
+| `Room is not in a mode` | Start Registration or Scanning for that room in the dashboard. |
+| `Not enrolled` | The card belongs to a student who is not enrolled in the room's course (or the card was enrolled in a different course). |
+| `Could not reach the Supabase Edge Function` | Wrong `SUPABASE_URL`, or the function is not deployed. |
+| Port 8787 already in use | `PORT=8788 node server.mjs`. |
+| Browser shows "terminal server is not answering" | The server is not running, or you opened the file directly instead of `http://127.0.0.1:8787`. |
+| Reset does not clear the database | It only clears the virtual wallet on the server. Dashboard sessions and SQL rows are untouched. |
+
+## Tests
+
+```bash
+cd tools/virtual-terminal
 npm test
 ```
 
-16 tests run against real HTTP: UID increment and persistence, validation,
-enroll/attend/duplicate, the encoder-bridge contract, CORS, reset, static
-serving and path-traversal blocking, and a live-mode test with a stand-in
-`ingest-tap` that verifies the HMAC matches the firmware's
-`MAC + timestamp + UID` scheme (Unix seconds, lowercase hex).
+16 tests run against real HTTP:
+
+- UID assignment (`UID-0000` → `UID-0001`), validation and persistence across a
+  restart.
+- Enrollment → duplicate → attendance → duplicate, and the unknown/unenrolled
+  paths.
+- The encoder-bridge contract, CORS preflight, reset, static serving and
+  path-traversal blocking.
+- A live-mode test against a stand-in `ingest-tap` that recomputes the HMAC and
+  asserts it matches the firmware's `MAC + timestamp + UID` scheme (Unix
+  seconds, lowercase hex), and that attendance taps carry no `student_info`.
+
+## Security
+
+- Binds to `127.0.0.1` by default. Anyone who can reach the port can sign taps
+  with `DEVICE_PSK` — do not expose it on a LAN, tunnel or public host.
+- The key is read from `.env` on the server; it is never sent to the browser or
+  committed. `.env`, `data/` and logs are gitignored.
+- This tool always signs correctly. Negative authentication cases (wrong or
+  missing signature, ±30 s clock skew) need a raw client; the exact payload and
+  HMAC construction are in `test/terminal.test.mjs`.
 
 ## Layout
 
 ```
-server.mjs              HTTP server, store, HMAC signer, mock backend
-public/index.html       both views
-public/app.js           UI state, calls /api/cards and /api/tap
-public/app.css          styles (same palette as the main dashboard)
-public/fonts/           Outfit + Inter, self-hosted
-test/terminal.test.mjs  node:test suite
-data/cards.json         generated wallet (gitignored)
+tools/virtual-terminal/
+├── server.mjs              HTTP server, store, HMAC signer, mock backend
+├── public/
+│   ├── index.html          both views
+│   ├── app.js              UI state; calls /api/cards and /api/tap
+│   ├── app.css             styles (same palette as the dashboard)
+│   └── fonts/              Outfit + Inter, self-hosted
+├── test/terminal.test.mjs  node:test suite
+├── .env.example            configuration template
+└── data/cards.json         generated wallet (gitignored)
 ```
-
-## Safety
-
-- Binds to `127.0.0.1` by default. Anyone who can reach the port can sign taps
-  with `DEVICE_PSK`; do not expose it on a LAN or tunnel.
-- Never commit `.env`; it is gitignored.

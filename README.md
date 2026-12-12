@@ -50,7 +50,7 @@ Three loosely-coupled pieces:
 │   ├── functions/       #   Edge Functions (ingest-tap, room-action, _shared)
 │   └── migrations/      #   SQL schema (0001-0015, snake_case)
 ├── src/                 # React + Vite dashboard
-├── tools/               # standalone card-encoding scripts
+├── tools/               # desktop tools: card encoder, virtual terminal
 ├── docs/                # project planning & card-encoding docs
 ├── wrangler.jsonc       # Cloudflare Pages config
 └── package.json         # dashboard scripts/deps
@@ -139,8 +139,11 @@ The page talks over HTTP to a reader exposing `GET /health` and `POST /encode`. 
 |---|---|---|
 | **ESP32 terminal** (recommended) | `http://<device-ip>:8787` | The terminal serves both endpoints itself (`firmware/src/encode_server.cpp`); nothing runs on the desktop. Its IP is printed to Serial at boot. |
 | PC + USB reader | `http://localhost:8787` (default) | `python tools/encoder_server.py` |
+| Virtual terminal (no hardware) | `http://localhost:8787` | `cd tools/virtual-terminal && node server.mjs` |
 
 Because the Pages site is HTTPS and the reader is on the private LAN, the reader must answer the CORS preflight with `Access-Control-Allow-Private-Network: true` — both implementations do.
+
+The virtual terminal also replaces the reader for scanning: it assigns virtual card IDs (`UID-0000`, `UID-0001`, …) and signs taps with `DEVICE_PSK` exactly as the firmware does. See **[`tools/virtual-terminal/README.md`](tools/virtual-terminal/README.md)** for its purpose and usage.
 
 The student record itself is created on the **first tap** of the encoded card while the room is in `enroll` mode (see *How a Tap Flows*), so no separate registration step is needed.
 
@@ -171,6 +174,7 @@ The firmware's `nfcReadData()` authenticates with a multi-key probe and scans fo
 - [`docs/handoff.md`](docs/handoff.md) — engineering handoff
 - [`docs/card-encoding.md`](docs/card-encoding.md) — card provisioning spec
 - [`docs/registration-mode-handoff.md`](docs/registration-mode-handoff.md) — registration mode details
+- [`tools/virtual-terminal/README.md`](tools/virtual-terminal/README.md) — hardware-free scanner: purpose and usage
 
 ## Contributing
 

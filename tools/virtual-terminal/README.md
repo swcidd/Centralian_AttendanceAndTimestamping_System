@@ -1,8 +1,8 @@
 # CATS Virtual Terminal
 
 A hardware-free stand-in for the ESP32 + PN532 reader. It runs the full card
-flow — encode a virtual card, then scan it for enrollment or attendance — from
-a laptop.
+flow — encode a virtual card, scan it for enrollment or attendance, and record
+each Formative 1 manual test case — from a laptop.
 
 ## Purpose
 
@@ -24,6 +24,8 @@ Use it to:
 - **Provision cards from the dashboard** — it implements the encoder-bridge
   endpoints (`GET /health`, `POST /encode`), so the Encode Card page works
   against it with no reader attached.
+- **Record the Formative 1 manual run** — the 44 report cases are built in, each
+  with pass/fail/blocked, actual result, notes and a JSON/CSV export.
 
 What it does **not** do: open sessions or switch room modes. Those are the
 instructor's Start/Stop controls, and the backend still enforces them.
@@ -55,7 +57,7 @@ node server.mjs
 Open <http://127.0.0.1:8787>.
 
 With no `.env` the terminal starts in **mock mode**: responses are simulated
-locally, so both views work offline. To hit the real backend, see
+locally, so all three views work offline. To hit the real backend, see
 [Live mode](#live-mode).
 
 ## How to use
@@ -130,6 +132,46 @@ so it is also useful for checking UID normalisation (lowercase, punctuation).
 | `no_active_mode` | Nobody started Registration or Scanning for that room. |
 | `HTTP 4xx/5xx` | The terminal could not complete the tap; the raw body is shown. |
 | `HTTP 526` | The Supabase project is paused (or Cloudflare cannot reach the origin). Unpause it or use mock mode. |
+
+### View 3 — Test cases
+
+The Formative 1 manual suite, with a real result for every case.
+
+1. Open **Test cases**. The list shows the 44 cases from the report — ID,
+   requirement, technique, preconditions, steps, test data and expected result,
+   grouped by module.
+2. Filter by module or by result, then run the case.
+3. Record what you saw:
+   - **Pass / Fail / Blocked** sets the result immediately; **Clear** returns
+     the case to Pending.
+   - **Add actual result** stores the observed outcome and any notes
+     (screenshot name, bug id).
+4. **Prefill tap · enroll/attend** jumps to the reader with the case's UID and
+   action staged, and pins a banner to the result panel. After the tap, press
+   **Pass / Fail / Blocked** in the banner to store the observed outcome against
+   that case.
+
+Results live in `data/results.json` on the server, not in the browser, so they
+survive a restart and a wallet reset. **Export JSON** or **Export CSV**
+downloads the whole suite for the report appendix; the CSV opens in Excel.
+
+Nothing is pre-filled. A case stays **Pending** until someone records it, and
+the actual result is free text — the tool never invents one.
+
+### Test-case data and API
+
+`public/testcases.json` is generated from the report content and safe to edit by
+hand; the server only uses the `id`s for validation. The result endpoints are:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/results` | `{ summary, results, updatedAt }` |
+| `POST /api/results` | `{ id, status, actual, notes }`; status is `pass`, `fail`, `blocked` or `pending` |
+| `POST /api/results/reset` | clear every recorded result |
+
+The server rejects an `id` that is not in `public/testcases.json` and a status
+outside that list. `POST /api/reset` clears the wallet only — it never touches
+recorded results.
 
 ### Viewing virtual IDs on the backend
 
@@ -238,12 +280,14 @@ cd tools/virtual-terminal
 npm test
 ```
 
-16 tests run against real HTTP:
+21 tests run against real HTTP:
 
 - UID assignment (`UID-0000` → `UID-0001`), validation and persistence across a
   restart.
 - Enrollment → duplicate → attendance → duplicate, and the unknown/unenrolled
   paths.
+- Test-case results: empty summary, save, validation, clearing, persistence
+  across a restart, and isolation from the wallet reset.
 - The encoder-bridge contract, CORS preflight, reset, static serving and
   path-traversal blocking.
 - A live-mode test against a stand-in `ingest-tap` that recomputes the HMAC and
@@ -264,13 +308,15 @@ npm test
 
 ```
 tools/virtual-terminal/
-├── server.mjs              HTTP server, store, HMAC signer, mock backend
+├── server.mjs              HTTP server, stores, HMAC signer, mock backend
 ├── public/
-│   ├── index.html          both views
-│   ├── app.js              UI state; calls /api/cards and /api/tap
+│   ├── index.html          all three views
+│   ├── app.js              UI state; calls /api/cards, /api/tap, /api/results
 │   ├── app.css             styles (same palette as the dashboard)
+│   ├── testcases.json      the 44 Formative 1 cases (ID, REQ, technique, text)
 │   └── fonts/              Outfit + Inter, self-hosted
 ├── test/terminal.test.mjs  node:test suite
 ├── .env.example            configuration template
-└── data/cards.json         generated wallet (gitignored)
+├── data/cards.json         generated wallet (gitignored)
+└── data/results.json       recorded case results (gitignored)
 ```

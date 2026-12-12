@@ -1,12 +1,18 @@
 // CATS Virtual Terminal — browser side.
 //
-// Two views: encode a virtual card (three fields -> UID-0000, UID-0001, …)
-// and scan that card (enrol it, or record attendance). Everything that
-// touches the backend goes through this app's own server, which holds
+// Three views: encode a virtual card (three fields -> UID-0000, UID-0001, …),
+// scan that card (enrol it, or record attendance), and work through the
+// Formative 1 manual cases, recording each result against the case. Everything
+// that touches the backend goes through this app's own server, which holds
 // DEVICE_PSK and produces the same HMAC the firmware does.
 
 const MAC_STORAGE_KEY = "cats.virtualTerminal.mac";
 const FALLBACK_MAC = "AA:BB:CC:DD:EE:01";
+const GROUP_LABELS = {
+  "Sessions and room modes": "Sessions & modes",
+  "Live attendance": "Live attendance",
+  "Tap function": "Tap function",
+};
 
 const state = {
   config: null,
@@ -16,6 +22,11 @@ const state = {
   mac: FALLBACK_MAC,
   sessionLog: [],
   busy: false,
+  cases: [],
+  results: {},
+  filters: { group: "all", status: "all" },
+  activeCase: null,
+  lastOutcome: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -103,28 +114,32 @@ function applyConfig(config) {
 }
 
 // ---------------------------------------------------------------- view swap
+const VIEWS = ["encode", "scan", "cases"];
+
 function showView(name, updateHash = true) {
-  const encode = name === "encode";
-  $("encodeView").classList.toggle("is-hidden", !encode);
-  $("scanView").classList.toggle("is-hidden", encode);
-  $("tabEncode").classList.toggle("is-active", encode);
-  $("tabScan").classList.toggle("is-active", !encode);
-  if (encode) {
-    $("tabEncode").setAttribute("aria-current", "page");
-    $("tabScan").removeAttribute("aria-current");
-  } else {
-    $("tabScan").setAttribute("aria-current", "page");
-    $("tabEncode").removeAttribute("aria-current");
-    renderScanList();
+  for (const view of VIEWS) {
+    const active = view === name;
+    setHidden($(`${view}View`), !active);
+    const tab = $(`tab${view[0].toUpperCase()}${view.slice(1)}`);
+    tab.classList.toggle("is-active", active);
+    if (active) {
+      tab.setAttribute("aria-current", "page");
+    } else {
+      tab.removeAttribute("aria-current");
+    }
   }
+
+  if (name === "scan") renderScanList();
+  if (name === "cases") renderCases();
+
   // replaceState (not location.hash) so this never fires hashchange.
   if (updateHash) {
-    window.history.replaceState(null, "", encode ? "#encode" : "#scan");
+    window.history.replaceState(null, "", `#${name}`);
   }
 }
 
-// Deep links: #scan, #scan?uid=UID-0000, #encode — handy for demos and
-// for opening the reader straight on a card.
+// Deep links: #scan, #scan?uid=UID-0000, #encode, #cases — handy for demos,
+// for opening the reader straight on a card, and for linking a case.
 function applyHash() {
   const raw = window.location.hash.replace(/^#/, "");
   if (!raw) return;
@@ -135,6 +150,10 @@ function applyHash() {
     showView("scan", false);
     const uid = new URLSearchParams(query || "").get("uid");
     if (uid) selectCard(uid);
+  } else if (view === "cases") {
+    showView("cases", false);
+    const caseId = new URLSearchParams(query || "").get("case");
+    if (caseId) scrollToCase(caseId);
   } else if (view === "encode") {
     showView("encode", false);
   }
@@ -549,6 +568,7 @@ async function scan(intent, uidOverride, deviceMacOverride) {
   }
 
   renderResult(outcome);
+  state.lastOutcome = outcome;
   pushLog({
     intent: uidOverride ? "custom" : intent,
     uid,
@@ -571,6 +591,460 @@ async function scan(intent, uidOverride, deviceMacOverride) {
   const presented = state.selectedUid ? cardByUid(state.selectedUid) : null;
   $("enrollBtn").disabled = !presented;
   $("attendBtn").disabled = !presented;
+}
+
+// ---------------------------------------------------------------- view 3
+function caseStatus(id) {
+  return state.results[id]?.status || "pending";
+}
+
+function summarizeCases() {
+  const summary = {
+    total: state.cases.length,
+    pass: 0,
+    fail: 0,
+    blocked: 0,
+    pending: 0,
+    recorded: 0,
+  };
+  for (const tc of state.cases) {
+    const status = caseStatus(tc.id);
+    if (status === "pass" || status === "fail" || status === "blocked") {
+      summary[status] += 1;
+      summary.recorded += 1;
+    } else {
+      summary.pending += 1;
+    }
+  }
+  return summary;
+}
+
+function shortTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function caseSection(label, values, ordered = false) {
+  const section = el("div", "case-section");
+  section.append(el("p", "case-label", label));
+
+  const items = (Array.isArray(values) ? values : [values]).filter(Boolean);
+  if (!items.length) {
+    section.append(el("p", "case-none", "—"));
+    return section;
+  }
+  if (items.length === 1 && !ordered) {
+    section.append(el("p", "case-value", items[0]));
+    return section;
+  }
+
+  const list = el(ordered ? "ol" : "ul", "case-values");
+  for (const item of items) list.append(el("li", null, item));
+  section.append(list);
+  return section;
+}
+
+function filterChip(label, active, onClick) {
+  const chip = el("button", `chip${active ? " is-active" : ""}`, label);
+  chip.type = "button";
+  chip.setAttribute("aria-pressed", String(active));
+  chip.addEventListener("click", onClick);
+  return chip;
+}
+
+function renderCaseFilters() {
+  const groupBox = $("groupFilter");
+  groupBox.replaceChildren();
+  groupBox.append(
+    filterChip(`All modules · ${state.cases.length}`, state.filters.group === "all", () => {
+      state.filters.group = "all";
+      renderCases();
+    })
+  );
+  for (const group of [...new Set(state.cases.map((tc) => tc.group))]) {
+    const count = state.cases.filter((tc) => tc.group === group).length;
+    groupBox.append(
+      filterChip(`${GROUP_LABELS[group] || group} · ${count}`, state.filters.group === group, () => {
+        state.filters.group = group;
+        renderCases();
+      })
+    );
+  }
+
+  const statusBox = $("statusFilter");
+  statusBox.replaceChildren();
+  const summary = summarizeCases();
+  const options = [
+    ["all", "All", summary.total],
+    ["pending", "Pending", summary.pending],
+    ["pass", "Pass", summary.pass],
+    ["fail", "Fail", summary.fail],
+    ["blocked", "Blocked", summary.blocked],
+  ];
+  for (const [value, label, count] of options) {
+    statusBox.append(
+      filterChip(`${label} · ${count}`, state.filters.status === value, () => {
+        state.filters.status = value;
+        renderCases();
+      })
+    );
+  }
+}
+
+function renderProgress() {
+  const summary = summarizeCases();
+  const percent = summary.total ? Math.round((summary.recorded / summary.total) * 100) : 0;
+  $("progressFill").style.width = `${percent}%`;
+  $("progressText").textContent =
+    `${summary.recorded} / ${summary.total} recorded · ${summary.pass} pass · ` +
+    `${summary.fail} fail · ${summary.blocked} blocked`;
+
+  const bar = $("progressBar");
+  bar.setAttribute("aria-valuemax", String(summary.total));
+  bar.setAttribute("aria-valuenow", String(summary.recorded));
+}
+
+function currentNoteFields(id) {
+  const card = document.getElementById(`case-${id}`);
+  if (!card) return null;
+  const actual = card.querySelector('[data-field="actual"]');
+  const notes = card.querySelector('[data-field="notes"]');
+  return actual && notes ? { actual: actual.value, notes: notes.value } : null;
+}
+
+// Which tap a case is about, inferred from its own text. Cases that exercise
+// the dashboard's Start/Stop controls have no tap to prefill.
+function prefillIntent(tc) {
+  if (tc.group === "Sessions and room modes") return null;
+  const text = [tc.title, ...(tc.steps || []), ...(tc.expected || [])].join(" ").toLowerCase();
+  return /enrol|enroll|masterlist|student_info|registration mode/.test(text) ? "enroll" : "attend";
+}
+
+function caseUid(tc) {
+  const text = [
+    ...(tc.data || []),
+    ...(tc.expected || []),
+    ...(tc.preconditions || []),
+    ...(tc.steps || []),
+  ].join(" ");
+  const match = text.match(/UID-\d{4}|\b(?:[0-9A-F]{6,})\b/);
+  return match ? match[0] : null;
+}
+
+function showCaseBanner() {
+  const tc = state.cases.find((c) => c.id === state.activeCase);
+  if (!tc) {
+    setHidden($("caseBanner"), true);
+    return;
+  }
+  $("caseBannerId").textContent = tc.id;
+  $("caseBannerTitle").textContent = tc.title;
+  setHidden($("caseBanner"), false);
+}
+
+function scrollToCase(id) {
+  const target = document.getElementById(`case-${id}`);
+  if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function prefillCase(id) {
+  const tc = state.cases.find((c) => c.id === id);
+  if (!tc) return;
+
+  const intent = prefillIntent(tc) || "attend";
+  const uid = caseUid(tc);
+  const walletMatch = uid ? state.cards.find((card) => card.uid === uid) : null;
+
+  showView("scan");
+  $("customIntent").value = intent;
+
+  if (walletMatch) {
+    $("customUid").value = "";
+    selectCard(walletMatch.uid);
+  } else if (uid && !uid.startsWith("UID-")) {
+    // A literal hex UID (DEADBEEF, …) belongs in the custom field, not a wallet card.
+    $("customUid").value = uid;
+    state.selectedUid = null;
+    renderScanList();
+    setHidden($("selectedCard"), true);
+    $("enrollBtn").disabled = true;
+    $("attendBtn").disabled = true;
+    $("terminalState").textContent = "Custom UID staged";
+    $("terminalSub").textContent = uid;
+    $("terminalMode").textContent = "ready";
+  } else if (state.cards.length) {
+    $("customUid").value = "";
+    selectCard(state.cards[0].uid);
+  } else {
+    $("customUid").value = uid || "DEADBEEF";
+    state.selectedUid = null;
+    renderScanList();
+    $("terminalState").textContent = "No card encoded";
+    $("terminalSub").textContent = "Encode a card, or send the custom UID";
+  }
+
+  state.activeCase = id;
+  showCaseBanner();
+  toast(`${id} · ${intent === "enroll" ? "encode" : "attendance"} — tap when ready`);
+}
+
+async function saveResult(id, patch) {
+  const current = state.results[id] || { status: "pending", actual: "", notes: "" };
+  const payload = {
+    id,
+    status: patch.status ?? current.status ?? "pending",
+    actual: patch.actual ?? current.actual ?? "",
+    notes: patch.notes ?? current.notes ?? "",
+  };
+
+  let response;
+  try {
+    response = await api("/api/results", { method: "POST", body: JSON.stringify(payload) });
+  } catch (err) {
+    toast(`Could not save ${id}: ${err.message}`);
+    return false;
+  }
+
+  if (response.status !== 200 || !response.body?.ok) {
+    toast(response.body?.error || `Could not save ${id} (HTTP ${response.status}).`);
+    return false;
+  }
+
+  state.results[id] = response.body.record ?? { ...payload, updatedAt: new Date().toISOString() };
+  refreshCase(id);
+  return true;
+}
+
+async function setCaseStatus(id, status) {
+  const fields = status === "pending" ? { actual: "", notes: "" } : currentNoteFields(id) || {};
+  const ok = await saveResult(id, { status, ...fields });
+  if (ok) toast(`${id} → ${status}`);
+}
+
+async function recordFromBanner(status) {
+  const id = state.activeCase;
+  const tc = state.cases.find((c) => c.id === id);
+  if (!tc) return;
+
+  const when = new Date().toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const outcome = state.lastOutcome;
+  const actual = outcome
+    ? `${when} · ${outcome.statusLabel} — ${outcome.title}. ${outcome.detail}`
+    : `${when} · recorded manually, no scan in this view.`;
+  const fields = currentNoteFields(id) || {};
+
+  const ok = await saveResult(id, { status, actual, notes: fields.notes ?? "" });
+  if (!ok) return;
+
+  toast(`${id} → ${status}`);
+  state.activeCase = null;
+  setHidden($("caseBanner"), true);
+  showView("cases");
+  scrollToCase(id);
+}
+
+function renderCaseCard(tc) {
+  const record = state.results[tc.id] || null;
+  const status = record?.status || "pending";
+  const card = el("article", `case-card status-${status}`);
+  card.id = `case-${tc.id}`;
+
+  const head = el("header", "case-head");
+  const ident = el("div", "case-ident");
+  ident.append(el("span", "case-code", tc.id));
+  ident.append(el("span", "tag", tc.technique));
+  ident.append(el("span", "case-req", tc.req));
+  head.append(ident);
+
+  const statusGroup = el("div", "case-status");
+  statusGroup.setAttribute("role", "group");
+  statusGroup.setAttribute("aria-label", `Result for ${tc.id}`);
+  for (const [value, label] of [
+    ["pass", "Pass"],
+    ["fail", "Fail"],
+    ["blocked", "Blocked"],
+    ["pending", "Clear"],
+  ]) {
+    const button = el("button", `status-btn ${value}${status === value ? " is-active" : ""}`, label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(status === value));
+    button.addEventListener("click", () => setCaseStatus(tc.id, value));
+    statusGroup.append(button);
+  }
+  head.append(statusGroup);
+  card.append(head);
+
+  card.append(el("h4", "case-title", tc.title));
+
+  const body = el("div", "case-body");
+  body.append(caseSection("Preconditions", tc.preconditions));
+  body.append(caseSection("Steps", tc.steps, true));
+  body.append(caseSection("Test data", tc.data));
+  body.append(caseSection("Expected", tc.expected));
+  card.append(body);
+
+  const hasNote = Boolean(record?.actual || record?.notes);
+  const notes = el("details", "case-notes");
+  if (hasNote) notes.open = true;
+  notes.append(el("summary", null, hasNote ? "Actual result & notes" : "Add actual result"));
+
+  const actual = el("textarea");
+  actual.rows = 2;
+  actual.placeholder = "What actually happened";
+  actual.dataset.field = "actual";
+  actual.value = record?.actual || "";
+  actual.setAttribute("aria-label", `Actual result for ${tc.id}`);
+
+  const noteField = el("textarea");
+  noteField.rows = 2;
+  noteField.placeholder = "Notes, screenshot name, bug id";
+  noteField.dataset.field = "notes";
+  noteField.value = record?.notes || "";
+  noteField.setAttribute("aria-label", `Notes for ${tc.id}`);
+
+  const actions = el("div", "case-note-actions");
+  const save = el("button", "button ghost small", "Save note");
+  save.type = "button";
+  save.addEventListener("click", () => saveResult(tc.id, { actual: actual.value, notes: noteField.value }));
+  actions.append(save);
+
+  notes.append(actual, noteField, actions);
+  card.append(notes);
+
+  const foot = el("footer", "case-foot");
+  const intent = prefillIntent(tc);
+  if (intent) {
+    const prefill = el("button", "button ghost small", `Prefill tap · ${intent}`);
+    prefill.type = "button";
+    prefill.addEventListener("click", () => prefillCase(tc.id));
+    foot.append(prefill);
+  } else {
+    foot.append(el("span", "case-hint", "Dashboard action — run it in CATS, then record the result here."));
+  }
+  const recorded = record && record.status !== "pending";
+  foot.append(el("span", "case-updated", recorded ? `Updated ${shortTime(record.updatedAt)}` : "Not run"));
+  card.append(foot);
+
+  return card;
+}
+
+function renderCases() {
+  renderCaseFilters();
+  renderProgress();
+
+  const list = $("caseList");
+  list.replaceChildren();
+
+  const visible = state.cases.filter((tc) => {
+    if (state.filters.group !== "all" && tc.group !== state.filters.group) return false;
+    if (state.filters.status !== "all" && caseStatus(tc.id) !== state.filters.status) return false;
+    return true;
+  });
+
+  setHidden($("casesEmpty"), state.cases.length > 0);
+  setHidden($("casesFilteredOut"), state.cases.length === 0 || visible.length > 0);
+
+  for (const tc of visible) list.append(renderCaseCard(tc));
+}
+
+// Re-render one card in place so notes typed in other cards are not lost.
+function refreshCase(id) {
+  const tc = state.cases.find((c) => c.id === id);
+  const current = document.getElementById(`case-${id}`);
+  const filteredOut = state.filters.status !== "all" && caseStatus(id) !== state.filters.status;
+
+  if (!tc || !current || filteredOut) {
+    renderCases();
+    return;
+  }
+
+  current.replaceWith(renderCaseCard(tc));
+  renderCaseFilters();
+  renderProgress();
+}
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function downloadText(name, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const link = el("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportResults(format) {
+  if (!state.cases.length) {
+    toast("No cases to export");
+    return;
+  }
+
+  const summary = summarizeCases();
+  const rows = state.cases.map((tc) => {
+    const record = state.results[tc.id] || {};
+    return {
+      id: tc.id,
+      req: tc.req,
+      technique: tc.technique,
+      group: tc.group,
+      title: tc.title,
+      status: record.status || "pending",
+      actual: record.actual || "",
+      notes: record.notes || "",
+      updatedAt: record.updatedAt || "",
+    };
+  });
+
+  if (format === "json") {
+    downloadText(
+      "cats-f1-results.json",
+      JSON.stringify(
+        { generated: new Date().toISOString(), source: "CATS virtual terminal", summary, cases: rows },
+        null,
+        2
+      ) + "\n",
+      "application/json"
+    );
+    toast(`${rows.length} cases exported`);
+    return;
+  }
+
+  const columns = ["id", "req", "technique", "group", "title", "status", "actual", "notes", "updatedAt"];
+  const csv = [columns, ...rows.map((row) => columns.map((column) => row[column]))]
+    .map((cells) => cells.map(csvCell).join(","))
+    .join("\r\n");
+  downloadText("cats-f1-results.csv", `\uFEFF${csv}\r\n`, "text/csv;charset=utf-8");
+  toast(`${rows.length} cases exported`);
+}
+
+async function resetResults() {
+  const confirmed = window.confirm(
+    "Clear every recorded test result?\n\nThe 44 cases stay, but all statuses, actual results and notes are deleted."
+  );
+  if (!confirmed) return;
+
+  const { status } = await api("/api/results/reset", { method: "POST" });
+  if (status !== 200) {
+    toast("Could not clear the results");
+    return;
+  }
+  state.results = {};
+  renderCases();
+  toast("Test results cleared");
 }
 
 // ---------------------------------------------------------------- settings
@@ -653,6 +1127,19 @@ async function resetTerminal() {
 function wire() {
   $("tabEncode").addEventListener("click", () => showView("encode"));
   $("tabScan").addEventListener("click", () => showView("scan"));
+  $("tabCases").addEventListener("click", () => showView("cases"));
+
+  $("exportJsonBtn").addEventListener("click", () => exportResults("json"));
+  $("exportCsvBtn").addEventListener("click", () => exportResults("csv"));
+  $("resetResultsBtn").addEventListener("click", resetResults);
+
+  $("casePassBtn").addEventListener("click", () => recordFromBanner("pass"));
+  $("caseFailBtn").addEventListener("click", () => recordFromBanner("fail"));
+  $("caseBlockedBtn").addEventListener("click", () => recordFromBanner("blocked"));
+  $("caseClearBtn").addEventListener("click", () => {
+    state.activeCase = null;
+    setHidden($("caseBanner"), true);
+  });
 
   $("encodeForm").addEventListener("submit", submitEncode);
   for (const id of ["schoolId", "firstName", "lastName"]) {
@@ -711,6 +1198,8 @@ async function boot() {
   // not flash the encode view (and screenshots settle instantly).
   if (window.location.hash.startsWith("#scan")) {
     showView("scan", false);
+  } else if (window.location.hash.startsWith("#cases")) {
+    showView("cases", false);
   } else {
     showView("encode", false);
   }
@@ -722,7 +1211,6 @@ async function boot() {
     updateNextUid(wallet.body.nextUid, wallet.body.nextUidNormalized);
     renderWallet();
     renderScanList();
-    applyHash();
   } catch (err) {
     $("modeText").textContent = "Offline";
     $("modeBadge").classList.remove("is-loading");
@@ -732,6 +1220,18 @@ async function boot() {
     setHidden($("mockNote"), false);
     console.error(err);
   }
+
+  try {
+    const [caseFile, resultFile] = await Promise.all([api("/testcases.json"), api("/api/results")]);
+    state.cases = Array.isArray(caseFile.body?.cases) ? caseFile.body.cases : [];
+    state.results = resultFile.body?.results ?? {};
+  } catch (err) {
+    console.error(err);
+    toast("Test cases could not load");
+  }
+
+  renderCases();
+  applyHash();
 }
 
 void boot();

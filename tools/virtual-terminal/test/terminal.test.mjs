@@ -29,6 +29,7 @@ function stop(server) {
 async function startTerminal(overrides = {}) {
   const app = createTerminalServer({
     dataFile: path.join(tmp, `${Math.random().toString(36).slice(2)}.json`),
+    resultsFile: path.join(tmp, `${Math.random().toString(36).slice(2)}-results.json`),
     mock: true,
     ...overrides,
   });
@@ -241,6 +242,113 @@ test("reset clears the wallet and restarts at UID-0000", async () => {
 
   const wallet = await (await fetch(`${terminal.base}/api/cards`)).json();
   assert.equal(wallet.cards.length, 0);
+});
+
+// ------------------------------------------------------------------ results
+const RESULTS_CASES = [{ id: "TC-01" }, { id: "TC-02" }, { id: "TC-03" }];
+
+test("test-case results start empty and total the case list", async () => {
+  const app = await startTerminal({ cases: RESULTS_CASES });
+
+  const body = await (await fetch(`${app.base}/api/results`)).json();
+  assert.equal(body.ok, true);
+  assert.equal(body.summary.total, 3);
+  assert.equal(body.summary.pending, 3);
+  assert.equal(body.summary.recorded, 0);
+  assert.deepEqual(body.results, {});
+
+  await stop(app.server);
+});
+
+test("saving a result stores status, actual and notes", async () => {
+  const app = await startTerminal({ cases: RESULTS_CASES });
+
+  const res = await post(app.base, "/api/results", {
+    id: "TC-01",
+    status: "pass",
+    actual: "HTTP 200 with {ok:true, room:'Room 301'}",
+    notes: "shot-01.png",
+  });
+  const body = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.record.status, "pass");
+  assert.equal(body.record.notes, "shot-01.png");
+  assert.equal(body.summary.pass, 1);
+  assert.equal(body.summary.pending, 2);
+  assert.equal(body.summary.recorded, 1);
+
+  const stored = await (await fetch(`${app.base}/api/results`)).json();
+  assert.equal(stored.results["TC-01"].status, "pass");
+  assert.match(stored.results["TC-01"].updatedAt, /^\d{4}-\d{2}-\d{2}T/);
+
+  await stop(app.server);
+});
+
+test("rejects an unknown case id and an unknown status", async () => {
+  const app = await startTerminal({ cases: RESULTS_CASES });
+
+  const unknownId = await post(app.base, "/api/results", { id: "TC-99", status: "pass" });
+  assert.equal(unknownId.status, 404);
+  assert.match((await unknownId.json()).error, /Unknown test case/);
+
+  const badStatus = await post(app.base, "/api/results", { id: "TC-01", status: "maybe" });
+  assert.equal(badStatus.status, 400);
+  assert.match((await badStatus.json()).error, /Unknown status/);
+
+  const stored = await (await fetch(`${app.base}/api/results`)).json();
+  assert.deepEqual(stored.results, {}, "a rejected save must not write anything");
+
+  await stop(app.server);
+});
+
+test("pending clears a recorded result but keeps the case", async () => {
+  const app = await startTerminal({ cases: RESULTS_CASES });
+
+  await post(app.base, "/api/results", { id: "TC-02", status: "blocked", actual: "no terminal" });
+  const cleared = await post(app.base, "/api/results", {
+    id: "TC-02",
+    status: "pending",
+    actual: "",
+    notes: "",
+  });
+  const body = await cleared.json();
+
+  assert.equal(body.record.status, "pending");
+  assert.equal(body.summary.blocked, 0);
+  assert.equal(body.summary.pending, 3);
+  assert.equal(body.summary.recorded, 0);
+
+  await stop(app.server);
+});
+
+test("results survive a restart and reset separately from the wallet", async () => {
+  const resultsFile = path.join(tmp, "persist-results.json");
+
+  const one = await startTerminal({ cases: RESULTS_CASES, resultsFile });
+  await post(one.base, "/api/results", { id: "TC-03", status: "fail", actual: "got 500" });
+  await stop(one.server);
+
+  const two = await startTerminal({ cases: RESULTS_CASES, resultsFile });
+  const restored = await (await fetch(`${two.base}/api/results`)).json();
+  assert.equal(restored.results["TC-03"].status, "fail");
+  assert.equal(restored.results["TC-03"].actual, "got 500");
+
+  // Clearing the wallet must not touch recorded results.
+  await post(two.base, "/api/reset", {});
+  const afterReset = await (await fetch(`${two.base}/api/results`)).json();
+  assert.equal(afterReset.results["TC-03"].status, "fail");
+  assert.equal(afterReset.summary.fail, 1);
+
+  // The explicit results reset does.
+  const reset = await post(two.base, "/api/results/reset", {});
+  const resetBody = await reset.json();
+  assert.equal(reset.status, 200);
+  assert.deepEqual(resetBody.results, {});
+  assert.equal(resetBody.summary.pending, 3);
+
+  await stop(two.server);
 });
 
 // ------------------------------------------------------------------ static

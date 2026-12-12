@@ -68,6 +68,14 @@
               <small>Tap at the reader</small>
             </span>
           </button>
+          <span class="step-line" aria-hidden="true"></span>
+          <button id="tabCases" class="step" type="button">
+            <span class="step-num">03</span>
+            <span>
+              <strong>Test cases</strong>
+              <small>Run the F1 suite</small>
+            </span>
+          </button>
         </nav>
       </section>
 
@@ -310,6 +318,22 @@
               <p id="selectedSchool" class="muted mono">25-1809-52</p>
             </div>
 
+            <div id="caseBanner" class="case-banner is-hidden" role="status">
+              <div>
+                <p class="kicker">Recording against</p>
+                <p>
+                  <strong id="caseBannerId" class="mono">TC-01</strong>
+                  <span id="caseBannerTitle"></span>
+                </p>
+              </div>
+              <div class="case-banner-actions">
+                <button id="casePassBtn" class="status-btn pass" type="button">Pass</button>
+                <button id="caseFailBtn" class="status-btn fail" type="button">Fail</button>
+                <button id="caseBlockedBtn" class="status-btn blocked" type="button">Blocked</button>
+                <button id="caseClearBtn" class="button ghost small" type="button" aria-label="Stop recording against this case">×</button>
+              </div>
+            </div>
+
             <div class="actions">
               <button id="enrollBtn" class="action-button enroll" type="button" disabled>
                 <span class="action-icon" aria-hidden="true">
@@ -376,6 +400,52 @@
           </div>
           <ol id="sessionLog" class="session-log"></ol>
         </article>
+      </section>
+
+      <!-- ------------------------------------------------------------ view 3 -->
+      <section id="casesView" class="view is-hidden" aria-labelledby="casesHeading">
+        <article class="panel cases-panel">
+          <header class="panel-head">
+            <div>
+              <p class="kicker">Formative 1 · manual suite</p>
+              <h3 id="casesHeading">Test cases</h3>
+            </div>
+            <div class="cases-toolbar">
+              <button id="exportJsonBtn" class="button ghost small" type="button">Export JSON</button>
+              <button id="exportCsvBtn" class="button ghost small" type="button">Export CSV</button>
+              <button id="resetResultsBtn" class="button danger small" type="button">Clear results</button>
+            </div>
+          </header>
+
+          <p class="panel-copy">
+            The 44 cases from the Formative 1 report. Record what you actually saw —
+            status, actual result and notes are stored server-side in
+            <code>data/results.json</code> and export cleanly for the report. Nothing
+            here is pre-filled: a case stays <b>Pending</b> until you run it.
+          </p>
+
+          <div class="progress-row">
+            <div class="progress-bar" role="progressbar" aria-label="Cases recorded" aria-valuemin="0" aria-valuemax="44" aria-valuenow="0" id="progressBar">
+              <span id="progressFill"></span>
+            </div>
+            <span id="progressText" class="count">0 / 0 recorded</span>
+          </div>
+
+          <div class="case-filters">
+            <div id="groupFilter" class="filter-group" role="group" aria-label="Filter by module"></div>
+            <div id="statusFilter" class="filter-group" role="group" aria-label="Filter by result"></div>
+          </div>
+        </article>
+
+        <div id="caseList" class="case-list"></div>
+
+        <div id="casesEmpty" class="empty-state compact is-hidden">
+          <p><strong>No cases load.</strong></p>
+          <p>Check that <code>public/testcases.json</code> is present and restart the terminal.</p>
+        </div>
+        <p id="casesFilteredOut" class="empty-state compact is-hidden">
+          No cases match these filters.
+        </p>
       </section>
 
       <footer class="footer">

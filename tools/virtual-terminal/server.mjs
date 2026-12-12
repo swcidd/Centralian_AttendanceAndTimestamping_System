@@ -1,7 +1,7 @@
 // CATS Virtual Terminal — a protocol-equivalent stand-in for the ESP32/PN532
-// reader. It serves the two-view UI, assigns virtual card IDs (UID-0000,
-// UID-0001, …), and signs taps with DEVICE_PSK on the server so the key never
-// reaches the browser.
+// reader. It serves the three-view UI (encode, scan, test cases), assigns
+// virtual card IDs (UID-0000, UID-0001, …), and signs taps with DEVICE_PSK on
+// the server so the key never reaches the browser.
 //
 // It also implements the encoder-bridge contract (`GET /health`,
 // `POST /encode`) used by the dashboard's Encode Card page, so that page can
@@ -147,6 +147,84 @@ function createStore(file) {
   };
 }
 
+// ---------------------------------------------------------------- results
+// Per-case outcomes for the Formative 1 manual suite. Kept in their own file
+// so clearing the virtual wallet never erases a recorded test result.
+export const RESULT_STATUSES = ["pending", "pass", "fail", "blocked"];
+
+function createResults(file) {
+  const empty = () => ({ updatedAt: null, results: {} });
+  let data = empty();
+
+  if (file && existsSync(file)) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8"));
+      if (parsed && parsed.results && typeof parsed.results === "object") {
+        const results = {};
+        for (const [id, record] of Object.entries(parsed.results)) {
+          if (!record || !RESULT_STATUSES.includes(record.status)) continue;
+          results[id] = {
+            status: record.status,
+            actual: cleanText(record.actual, 2000),
+            notes: cleanText(record.notes, 2000),
+            updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : null,
+          };
+        }
+        data = { updatedAt: parsed.updatedAt ?? null, results };
+      }
+    } catch {
+      // A corrupt results file must not stop the terminal.
+      data = empty();
+    }
+  }
+
+  function save() {
+    if (!file) return;
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+  }
+
+  return {
+    all() {
+      return JSON.parse(JSON.stringify(data.results));
+    },
+    updatedAt() {
+      return data.updatedAt;
+    },
+    set(id, { status, actual, notes }) {
+      if (!RESULT_STATUSES.includes(status)) {
+        return { error: `Unknown status "${status}". Use ${RESULT_STATUSES.join(", ")}.` };
+      }
+      const stamp = new Date().toISOString();
+      data.results[id] = {
+        status,
+        actual: cleanText(actual, 2000),
+        notes: cleanText(notes, 2000),
+        updatedAt: stamp,
+      };
+      data.updatedAt = stamp;
+      save();
+      return { record: data.results[id] };
+    },
+    reset() {
+      data = empty();
+      data.updatedAt = new Date().toISOString();
+      save();
+    },
+  };
+}
+
+// The case list is the same JSON the browser reads, so the server can reject
+// an id that is not part of the suite instead of storing a typo forever.
+function loadTestcases(root) {
+  try {
+    const parsed = JSON.parse(readFileSync(path.join(root, "public", "testcases.json"), "utf8"));
+    return Array.isArray(parsed.cases) ? parsed.cases : [];
+  } catch {
+    return [];
+  }
+}
+
 // ---------------------------------------------------------------- mock backend
 // Only used when SUPABASE_URL / DEVICE_PSK are absent, or MOCK=1. It mirrors
 // the real function's result vocabulary so the UI can be rehearsed offline.
@@ -203,6 +281,9 @@ export function createTerminalServer(options = {}) {
   const root = options.root ?? HERE;
   const publicDir = path.join(root, "public");
   const dataFile = options.dataFile ?? path.join(root, "data", "cards.json");
+  const resultsFile = options.resultsFile ?? path.join(root, "data", "results.json");
+  const cases = Array.isArray(options.cases) ? options.cases : loadTestcases(root);
+  const caseIds = new Set(cases.map((c) => c?.id).filter(Boolean));
   const supabaseUrl = String(
     options.supabaseUrl ?? process.env.SUPABASE_URL ?? ""
   ).replace(/\/+$/, "");
@@ -222,7 +303,24 @@ export function createTerminalServer(options = {}) {
       : null;
 
   const store = createStore(dataFile);
+  const results = createResults(resultsFile);
   const mockBackend = createMock();
+
+  function resultsSummary() {
+    const all = results.all();
+    const summary = { total: 0, pass: 0, fail: 0, blocked: 0, pending: 0, recorded: 0 };
+    for (const id of caseIds) {
+      const status = all[id]?.status;
+      summary.total += 1;
+      if (status === "pass" || status === "fail" || status === "blocked") {
+        summary[status] += 1;
+        summary.recorded += 1;
+      } else {
+        summary.pending += 1;
+      }
+    }
+    return summary;
+  }
 
   function cors() {
     return {
@@ -499,6 +597,51 @@ export function createTerminalServer(options = {}) {
         });
       }
 
+      // ---- test-case results ----------------------------------------------
+      // Saving a result never touches the wallet, and resetting the wallet
+      // never touches a result.
+      if (pathname === "/api/results" && req.method === "GET") {
+        return sendJson(res, 200, {
+          ok: true,
+          updatedAt: results.updatedAt(),
+          summary: resultsSummary(),
+          results: results.all(),
+        });
+      }
+
+      if (pathname === "/api/results" && req.method === "POST") {
+        const body = await readJson(req);
+        const id = cleanText(body?.id, 20);
+        const status = cleanText(body?.status, 12);
+        if (!id) return sendJson(res, 400, { ok: false, error: "id is required." });
+        if (caseIds.size && !caseIds.has(id)) {
+          return sendJson(res, 404, { ok: false, error: `Unknown test case "${id}".` });
+        }
+        const saved = results.set(id, {
+          status,
+          actual: body?.actual,
+          notes: body?.notes,
+        });
+        if (saved.error) return sendJson(res, 400, { ok: false, error: saved.error });
+        return sendJson(res, 200, {
+          ok: true,
+          id,
+          record: saved.record,
+          updatedAt: results.updatedAt(),
+          summary: resultsSummary(),
+        });
+      }
+
+      if (pathname === "/api/results/reset" && req.method === "POST") {
+        results.reset();
+        return sendJson(res, 200, {
+          ok: true,
+          updatedAt: results.updatedAt(),
+          summary: resultsSummary(),
+          results: {},
+        });
+      }
+
       // ---- encoder-bridge contract (dashboard Encode Card page) -----------
       if (pathname === "/health" && req.method === "GET") {
         return sendJson(res, 200, {
@@ -558,7 +701,7 @@ export function createTerminalServer(options = {}) {
       res.writeHead(200, {
         "Content-Type": MIME[ext] || "application/octet-stream",
         "Content-Length": data.length,
-        "Cache-Control": ".html .js .css".includes(ext)
+        "Cache-Control": ".html .js .css .json".includes(ext)
           ? "no-store"
           : "public, max-age=60",
       });
@@ -576,9 +719,10 @@ export function createTerminalServer(options = {}) {
   return {
     server,
     store,
+    results,
     mock,
     mockReason,
-    config: { supabaseUrl, defaultDeviceMac, dataFile },
+    config: { supabaseUrl, defaultDeviceMac, dataFile, resultsFile, caseCount: caseIds.size },
   };
 }
 
@@ -619,4 +763,5 @@ if (invokedDirectly) {
     );
   }
   console.log(`Wallet: ${config.dataFile}`);
+  console.log(`Results: ${config.resultsFile} (${config.caseCount} cases in public/testcases.json)`);
 }

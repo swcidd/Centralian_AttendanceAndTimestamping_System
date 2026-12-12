@@ -2,11 +2,569 @@
   "source": "SE 2240 Formative 1 — Group 3 CATS, Subteam B (report content)",
   "generated": "2026-12-13",
   "groups": [
+    "Login & roles",
+    "Courses",
+    "Students & enrollment",
+    "Attendance history",
     "Sessions and room modes",
     "Live attendance",
     "Tap function"
   ],
   "cases": [
+    {
+      "id": "3A-TC-01",
+      "req": "3A-REQ-01",
+      "technique": "EP",
+      "title": "Instructor signs in with email and password",
+      "group": "Login & roles",
+      "preconditions": [
+        "Instructor account exists in Supabase Auth with email/password.",
+        "No active session in the browser."
+      ],
+      "steps": [
+        "Open the CATS login page.",
+        "Enter the instructor's email and password.",
+        "Click Sign in."
+      ],
+      "data": [
+        "email: owner@test.local",
+        "password: (not committed)"
+      ],
+      "expected": [
+        "Redirects to the dashboard.",
+        "User profile loads with instructor role."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-02",
+      "req": "3A-REQ-01",
+      "technique": "BVA",
+      "title": "Reject login with wrong password",
+      "group": "Login & roles",
+      "preconditions": [
+        "Instructor account exists.",
+        "No active session."
+      ],
+      "steps": [
+        "Open the login page.",
+        "Enter correct email, wrong password.",
+        "Click Sign in."
+      ],
+      "data": [
+        "email: owner@test.local",
+        "password: wrong"
+      ],
+      "expected": [
+        "Error message shown.",
+        "No redirect, no session created."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-03",
+      "req": "3A-REQ-02",
+      "technique": "EP",
+      "title": "RLS denies access to another instructor's sections",
+      "group": "Login & roles",
+      "preconditions": [
+        "Instructor A owns section 101.",
+        "Instructor B owns section 102.",
+        "A is signed in."
+      ],
+      "steps": [
+        "A requests the sections list.",
+        "Observe that section 102 is absent."
+      ],
+      "data": [
+        "auth: A's JWT"
+      ],
+      "expected": [
+        "Only section 101 returned.",
+        "Section 102 never visible to A."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-04",
+      "req": "3A-REQ-02",
+      "technique": "EP",
+      "title": "RLS denies access to another instructor's students",
+      "group": "Login & roles",
+      "preconditions": [
+        "Instructor A has enrolled students in section 101.",
+        "Instructor B has enrolled students in section 102.",
+        "A is signed in."
+      ],
+      "steps": [
+        "A requests students for section 101.",
+        "A attempts to query section 102's students."
+      ],
+      "data": [
+        "section: 101",
+        "section: 102"
+      ],
+      "expected": [
+        "Section 101 students returned.",
+        "Section 102 query returns empty / 403."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-05",
+      "req": "3A-REQ-03",
+      "technique": "EP",
+      "title": "Anonymous request is rejected by RLS",
+      "group": "Login & roles",
+      "preconditions": [
+        "No user signed in.",
+        "Supabase anon key only."
+      ],
+      "steps": [
+        "Call a protected table (sections, students, enrollments) with anon key."
+      ],
+      "data": [
+        "header: apikey=anon"
+      ],
+      "expected": [
+        "401 / 42501 permission denied.",
+        "No data leaked."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-06",
+      "req": "3A-REQ-04",
+      "technique": "DT",
+      "title": "Role-based access: owner vs non-owner across tables",
+      "group": "Login & roles",
+      "preconditions": [
+        "Instructor A owns section 101.",
+        "Instructor B owns section 102.",
+        "Both signed in separately."
+      ],
+      "steps": [
+        "For each table (sections, students, enrollments, stubcode_schedules),",
+        "A queries their own section and B's section; B does the same."
+      ],
+      "data": [
+        "Owner query → data returned.",
+        "Non-owner query → empty or 403."
+      ],
+      "expected": [
+        "Every table enforces instructor_id = auth.uid() for writes.",
+        "Reads respect ownership via RLS policies."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-07",
+      "req": "3A-REQ-05",
+      "technique": "EP",
+      "title": "Create a course with valid stubcode and name",
+      "group": "Courses",
+      "preconditions": [
+        "Instructor A signed in."
+      ],
+      "steps": [
+        "Open Courses → Add Course.",
+        "Enter stubcode 'CS101', name 'Programming 1', type 'lecture'.",
+        "Submit."
+      ],
+      "data": [
+        "stubcode: CS101",
+        "name: Programming 1",
+        "type: lecture"
+      ],
+      "expected": [
+        "Course created and listed.",
+        "stored stubcode normalized to uppercase."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-08",
+      "req": "3A-REQ-05",
+      "technique": "BVA",
+      "title": "Reject duplicate stubcode for same instructor",
+      "group": "Courses",
+      "preconditions": [
+        "Instructor A already owns stubcode CS101."
+      ],
+      "steps": [
+        "A attempts to create another course with stubcode 'cs101' (lowercase)."
+      ],
+      "data": [
+        "stubcode: cs101"
+      ],
+      "expected": [
+        "Error: stubcode already exists.",
+        "No second course created."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-09",
+      "req": "3A-REQ-05",
+      "technique": "BVA",
+      "title": "Allow same stubcode for different instructor",
+      "group": "Courses",
+      "preconditions": [
+        "Instructor A owns CS101.",
+        "Instructor B signed in."
+      ],
+      "steps": [
+        "B creates a course with stubcode 'CS101'."
+      ],
+      "data": [
+        "stubcode: CS101"
+      ],
+      "expected": [
+        "Course created for B.",
+        "A and B each have their own CS101."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-10",
+      "req": "3A-REQ-05",
+      "technique": "EP",
+      "title": "Stubcode normalization: spaces, hyphens, case",
+      "group": "Courses",
+      "preconditions": [
+        "Instructor A signed in."
+      ],
+      "steps": [
+        "Create courses with stubcodes ' cs 101 ', 'CS-101', 'cs101'.",
+        "Check stored values."
+      ],
+      "data": [
+        "inputs: ' cs 101 ', 'CS-101', 'cs101'"
+      ],
+      "expected": [
+        "All stored as 'CS101' (uppercase, non-alphanumeric stripped).",
+        "Duplicate detection works on normalized form."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-11",
+      "req": "3A-REQ-06",
+      "technique": "EP",
+      "title": "Add a schedule to a course (section)",
+      "group": "Courses",
+      "preconditions": [
+        "Instructor A owns course CS101 (lecture)."
+      ],
+      "steps": [
+        "Open course → Add schedule.",
+        "Set day=Mon, time=08:00–09:30, room=Room 301."
+      ],
+      "data": [
+        "day: Monday",
+        "start: 08:00",
+        "end: 09:30",
+        "room: Room 301"
+      ],
+      "expected": [
+        "Schedule row created in stubcode_schedules.",
+        "Linked to course_stubcode=CS101, course_type=lecture."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-12",
+      "req": "3A-REQ-06",
+      "technique": "BVA",
+      "title": "Reject overlapping schedules for same course",
+      "group": "Courses",
+      "preconditions": [
+        "CS101 lecture has Mon 08:00–09:30 in Room 301."
+      ],
+      "steps": [
+        "Attempt to add Mon 08:30–10:00 in Room 302 for same course/type."
+      ],
+      "data": [
+        "day: Monday",
+        "start: 08:30",
+        "end: 10:00"
+      ],
+      "expected": [
+        "Error: schedule overlaps existing.",
+        "No duplicate schedule created."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-13",
+      "req": "3A-REQ-07",
+      "technique": "EP",
+      "title": "Enroll a student with a valid card UID",
+      "group": "Students & enrollment",
+      "preconditions": [
+        "Instructor A owns section CS101 lecture.",
+        "Card UID D0001 not yet in system."
+      ],
+      "steps": [
+        "Open section → Enroll Student.",
+        "Enter school ID 25-0001, name 'Test Student', UID D0001.",
+        "Submit."
+      ],
+      "data": [
+        "school_id: 25-0001",
+        "name: Test Student",
+        "uid: D0001"
+      ],
+      "expected": [
+        "Student created, card linked, enrollment active.",
+        "Student appears in roster."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-14",
+      "req": "3A-REQ-07",
+      "technique": "BVA",
+      "title": "Reject duplicate enrollment for same student in same section",
+      "group": "Students & enrollment",
+      "preconditions": [
+        "Student 25-0001 already enrolled in CS101 lecture."
+      ],
+      "steps": [
+        "Attempt to enroll same school_id in same section again."
+      ],
+      "data": [
+        "school_id: 25-0001"
+      ],
+      "expected": [
+        "Error: already enrolled.",
+        "No duplicate enrollment row."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-15",
+      "req": "3A-REQ-07",
+      "technique": "EP",
+      "title": "Allow same student in different sections",
+      "group": "Students & enrollment",
+      "preconditions": [
+        "Student 25-0001 enrolled in CS101 lecture.",
+        "Section CS101 lab exists."
+      ],
+      "steps": [
+        "Enroll 25-0001 in CS101 lab."
+      ],
+      "data": [
+        "school_id: 25-0001",
+        "section: lab"
+      ],
+      "expected": [
+        "Second enrollment created.",
+        "Student active in both lecture and lab."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-16",
+      "req": "3A-REQ-08",
+      "technique": "BVA",
+      "title": "Reject enrollment with missing or malformed UID",
+      "group": "Students & enrollment",
+      "preconditions": [
+        "Instructor A owns CS101 lecture."
+      ],
+      "steps": [
+        "Submit enrollment with empty UID.",
+        "Submit with UID 'NOT-HEX'."
+      ],
+      "data": [
+        "uid: ''",
+        "uid: 'NOT-HEX'"
+      ],
+      "expected": [
+        "Validation error for empty UID.",
+        "Normalization strips non-hex; if empty after → error."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-17",
+      "req": "3A-REQ-08",
+      "technique": "EP",
+      "title": "UID formatting variants resolve to same card",
+      "group": "Students & enrollment",
+      "preconditions": [
+        "Card D0001 enrolled to student 25-0001."
+      ],
+      "steps": [
+        "Query with 'd0001', 'D0001', 'd0-01'."
+      ],
+      "data": [
+        "variants: d0001, D0001, d0-01"
+      ],
+      "expected": [
+        "All resolve to the same student_card row.",
+        "No duplicate card created."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-18",
+      "req": "3A-REQ-09",
+      "technique": "DT",
+      "title": "Enrollment state machine: active → dropped → re-enrolled",
+      "group": "Students & enrollment",
+      "preconditions": [
+        "Student 25-0001 enrolled in CS101 lecture."
+      ],
+      "steps": [
+        "Drop the enrollment (set dropped_at).",
+        "Re-enroll same student in same section."
+      ],
+      "data": [
+        "drop → re-enroll"
+      ],
+      "expected": [
+        "Dropped enrollment marked inactive.",
+        "Re-enrollment reactivates same row (not a new row)."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-19",
+      "req": "3A-REQ-10",
+      "technique": "EP",
+      "title": "View attendance history for a section",
+      "group": "Attendance history",
+      "preconditions": [
+        "Section CS101 lecture has 3 sessions with attendance recorded."
+      ],
+      "steps": [
+        "Open History → select CS101 lecture.",
+        "Verify all 3 sessions listed with counts."
+      ],
+      "data": [
+        "section: CS101 lecture"
+      ],
+      "expected": [
+        "Sessions listed chronologically.",
+        "Present / Late / Absent counts match scan_logs."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-20",
+      "req": "3A-REQ-10",
+      "technique": "BVA",
+      "title": "Filter history by date range",
+      "group": "Attendance history",
+      "preconditions": [
+        "Sessions on 2026-11-01, 2026-11-08, 2026-11-15."
+      ],
+      "steps": [
+        "Set filter from 2026-11-05 to 2026-11-10.",
+        "Apply filter."
+      ],
+      "data": [
+        "from: 2026-11-05",
+        "to: 2026-11-10"
+      ],
+      "expected": [
+        "Only the 2026-11-08 session shown.",
+        "Counts correct for that session."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-21",
+      "req": "3A-REQ-10",
+      "technique": "EP",
+      "title": "Filter history by course type (lecture vs lab)",
+      "group": "Attendance history",
+      "preconditions": [
+        "CS101 has lecture and lab sections with sessions."
+      ],
+      "steps": [
+        "Select Course Type = lecture.",
+        "Select Course Type = lab."
+      ],
+      "data": [
+        "type: lecture",
+        "type: lab"
+      ],
+      "expected": [
+        "Lecture filter shows only lecture sessions.",
+        "Lab filter shows only lab sessions."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-22",
+      "req": "3A-REQ-11",
+      "technique": "EP",
+      "title": "Drill down from session to student attendance detail",
+      "group": "Attendance history",
+      "preconditions": [
+        "Session S1 has 5 Present, 2 Late, 1 Absent."
+      ],
+      "steps": [
+        "Click the session row.",
+        "Verify student list with status per student."
+      ],
+      "data": [
+        "session_id: S1"
+      ],
+      "expected": [
+        "Student names, school IDs, and status shown.",
+        "Totals match summary counts."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-23",
+      "req": "3A-REQ-11",
+      "technique": "BVA",
+      "title": "Empty history shows calibration message not broken table",
+      "group": "Attendance history",
+      "preconditions": [
+        "Section exists but no sessions started."
+      ],
+      "steps": [
+        "Open History for that section."
+      ],
+      "data": [
+        "section: no-sessions"
+      ],
+      "expected": [
+        "Message: 'No attendance sessions yet.'",
+        "No empty table or error state."
+      ],
+      "team": "3A"
+    },
+    {
+      "id": "3A-TC-24",
+      "req": "3A-REQ-12",
+      "technique": "DT",
+      "title": "History respects ownership: A cannot see B's section history",
+      "group": "Attendance history",
+      "preconditions": [
+        "Instructor A owns CS101 lecture with history.",
+        "Instructor B owns CS102 lecture with history.",
+        "A is signed in."
+      ],
+      "steps": [
+        "A opens History → attempts to select CS102."
+      ],
+      "data": [
+        "A tries to view B's section"
+      ],
+      "expected": [
+        "CS102 not listed for A.",
+        "No history data for B's section visible."
+      ],
+      "team": "3A"
+    },
     {
       "id": "TC-01",
       "req": "REQ-01",
@@ -32,7 +590,8 @@
         "room_modes has one row: Room 301, attend, 101, lect, that session.",
         "class_sessions has one row for today's 08:00 slot.",
         "The screen shows Scanning and a Stop button."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-02",
@@ -55,7 +614,8 @@
       "expected": [
         "Both requests return HTTP 400 with course_type is required.",
         "No room mode or class session is created."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-03",
@@ -82,7 +642,8 @@
         "A: 200 and a mode row.",
         "B: 403 forbidden; no mode row.",
         "C: 403 forbidden; no mode row."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-04",
@@ -107,7 +668,8 @@
         "A: exactly 3 attendance rows, all status absent, timestamp null.",
         "The dropped and never-enrolled students have no row.",
         "B: 200, session created, 0 attendance rows."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-05",
@@ -130,7 +692,8 @@
         "The same session_id S1 is returned; closed_at is null.",
         "The Present row is unchanged; no duplicate attendance rows are created.",
         "The room mode points to S1."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-06",
@@ -152,7 +715,8 @@
         "HTTP 200 with the same session_id S1.",
         "Exactly one class_session, one attendance row per enrollment and one room_modes row.",
         "No duplicate rows or 409 error."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-07",
@@ -175,7 +739,8 @@
         "HTTP 200 {ok:true, room:'Room 302', session_id:null}.",
         "room_modes: Room 302, enroll, 102, lab, null.",
         "No class_session or attendance row is created; the screen shows Registration Mode."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-08",
@@ -199,7 +764,8 @@
         "HTTP 409 room busy.",
         "No room_modes change.",
         "No class_session or Absent rows are left behind for 101."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-09",
@@ -222,7 +788,8 @@
         "HTTP 409 room busy; Room 301 still points to S2.",
         "No second mode row for Room 301.",
         "Section 101 has no new session (see DEF-02)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-10",
@@ -244,7 +811,8 @@
       "expected": [
         "HTTP 409 this section already has an open mode.",
         "Exactly one mode row remains (Room 301)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-11",
@@ -268,7 +836,8 @@
         "HTTP 409 this section already has an open mode.",
         "Exactly one mode row remains (Room 301).",
         "The dashboard still resolves S1 and shows Scanning."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-12",
@@ -289,7 +858,8 @@
       "expected": [
         "HTTP 409 this section has no schedule to attend.",
         "No mode and no session are created."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-13",
@@ -310,7 +880,8 @@
       "expected": [
         "HTTP 400 unknown action.",
         "No database writes."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-14",
@@ -332,7 +903,8 @@
         "class_sessions.closed_at is set; room_modes has no row for Room 301.",
         "The Present attendance row is retained.",
         "The screen returns to Start."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-15",
@@ -354,7 +926,8 @@
         "HTTP 200; the Room 301 mode row is deleted.",
         "No class_session is created or closed.",
         "The screen returns to Start."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-16",
@@ -375,7 +948,8 @@
       "expected": [
         "HTTP 403 forbidden.",
         "S1 remains open and the room mode remains."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-17",
@@ -399,7 +973,8 @@
       "expected": [
         "UI: inline This course has no terminal assigned yet.; no Edge Function call.",
         "API: HTTP 409 terminal is not assigned to a room; no mode."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-18",
@@ -422,7 +997,8 @@
         "Attendance: label Scanning, button Stop.",
         "After Stop: mode gone, button Start, mode select returns.",
         "Registration: label Registration Mode; after Stop the mode row is gone."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-19",
@@ -444,7 +1020,8 @@
       "expected": [
         "The mode and session are created for 102/lab only.",
         "Section 101/lect has no new mode or session."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-20",
@@ -467,7 +1044,8 @@
       "expected": [
         "The session uses the 13:00 slot.",
         "The 13:05 tap is Present (delay 5 ≤ 15)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-21",
@@ -489,7 +1067,8 @@
       "expected": [
         "Exactly the 3 active students are listed, each with status Absent.",
         "The dropped student is not listed."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-22",
@@ -511,7 +1090,8 @@
       "expected": [
         "A: message No students enrolled in this stubcode yet. with the Start Registration hint.",
         "B: an empty roster table, no crash and no undefined rows."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-23",
@@ -533,7 +1113,8 @@
       "expected": [
         "The row changes from Absent to Present within one realtime round trip.",
         "The page is not reloaded; other rows are unchanged."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-24",
@@ -554,7 +1135,8 @@
       "expected": [
         "The row changes to Late.",
         "The attendance timestamp is the tap time."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-25",
@@ -577,7 +1159,8 @@
         "Response {result:'duplicate', attendance_status:'present'}.",
         "The row stays Present; timestamp remains 08:05.",
         "No second realtime update and no new attendance row."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-26",
@@ -602,7 +1185,8 @@
         "On switch, 101's names/statuses disappear immediately; no stale row is shown.",
         "102's session and roster load.",
         "Switching back re-fetches 101; its recorded statuses persist."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-27",
@@ -623,7 +1207,8 @@
       "expected": [
         "The row shows Present 6, Late 2, Absent 2.",
         "The date matches S1's session_date."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-28",
@@ -646,7 +1231,8 @@
       "expected": [
         "A: Absent 0, never −0 or a negative number.",
         "B: Present 0, Late 0, Absent 0."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-29",
@@ -668,7 +1254,8 @@
       "expected": [
         "The cell shows a defined state (Excused or Absent).",
         "No blank, undefined or literal '-----' status."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-30",
@@ -691,7 +1278,8 @@
       "expected": [
         "Both return HTTP 400 invalid json.",
         "No attendance change; one rejected scan_log per request (REQ-19)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-31",
@@ -716,7 +1304,8 @@
       "expected": [
         "−31 and +31 return HTTP 401 clock skew too large.",
         "−30 and +30 are processed (200 with a result)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-32",
@@ -743,7 +1332,8 @@
         "S2: 401 invalid signature.",
         "S3: 401 invalid signature.",
         "S4: 401 invalid signature; no attendance change."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-33",
@@ -769,7 +1359,8 @@
         "D1: tap is resolved against Room 301; body room is ignored.",
         "D2: 403 unregistered device; scan log room 'unknown', result rejected.",
         "D3: 403; no attendance."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-34",
@@ -792,7 +1383,8 @@
       "expected": [
         "Exactly one row per outcome; result and context match.",
         "Auth-rejected request also has a row (REQ-19)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-35",
@@ -815,7 +1407,8 @@
         "HTTP 200 {result:'no_active_mode'}.",
         "scan_logs: room 301, result no_active_mode, mode null.",
         "No attendance row is created or changed."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-36",
@@ -839,7 +1432,8 @@
         "Response {result:'ok', enrolled:true, created:true}.",
         "One students row, one active student_cards row, one active enrollments row for 101/lect.",
         "scan_logs: result ok, mode enroll, student 25-1809-52."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-37",
@@ -862,7 +1456,8 @@
         "Response {result:'duplicate'}.",
         "No new student, card or enrollment row.",
         "scan_logs: result duplicate with student and section context."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-38",
@@ -885,7 +1480,8 @@
         "Response {result:'ok', enrolled:true}.",
         "The existing enrollment is reused: dropped_at null, enrolled_at updated.",
         "No second enrollment row (unique course_stubcode + student_id)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-39",
@@ -908,7 +1504,8 @@
         "Response {result:'unknown_card'}.",
         "No student, card or enrollment is created.",
         "scan_logs: result unknown_card, mode enroll."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-40",
@@ -931,7 +1528,8 @@
         "The request is rejected (unknown_card or a conflict error).",
         "No enrollment is created for B; the revoked card stays with A.",
         "No response claims created:true."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-41",
@@ -957,7 +1555,8 @@
         "U2: not_enrolled.",
         "U3: ok with attendance_status present/late.",
         "Only U3 writes an attendance row."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-42",
@@ -986,7 +1585,8 @@
         "S3 Present (boundary 15 ≤ 15).",
         "S4 Late (16 > 15).",
         "S5 Late (still Late, not Absent)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-43",
@@ -1009,7 +1609,8 @@
       "expected": [
         "A Present (1 ≤ 1).",
         "B Late (2 > 1)."
-      ]
+      ],
+      "team": "3B"
     },
     {
       "id": "TC-44",
@@ -1033,7 +1634,12 @@
       "expected": [
         "V1–V3 resolve to the same card (ok/duplicate, never unknown_card).",
         "V4 normalises to an empty string and returns unknown_card."
-      ]
+      ],
+      "team": "3B"
     }
+  ],
+  "teams": [
+    "3A",
+    "3B"
   ]
 }

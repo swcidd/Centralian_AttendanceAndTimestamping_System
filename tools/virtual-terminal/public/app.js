@@ -8,10 +8,18 @@
 
 const MAC_STORAGE_KEY = "cats.virtualTerminal.mac";
 const FALLBACK_MAC = "AA:BB:CC:DD:EE:01";
+const TEAM_LABELS = {
+  "3A": "CATS Team A (Subteam 3A)",
+  "3B": "CATS Team B (Subteam 3B)",
+};
 const GROUP_LABELS = {
   "Sessions and room modes": "Sessions & modes",
   "Live attendance": "Live attendance",
   "Tap function": "Tap function",
+  "Login & roles": "Login & roles",
+  "Courses": "Courses",
+  "Students & enrollment": "Students & enroll",
+  "Attendance history": "Attendance hist.",
 };
 
 const state = {
@@ -24,7 +32,7 @@ const state = {
   busy: false,
   cases: [],
   results: {},
-  filters: { group: "all", status: "all" },
+  filters: { team: "all", group: "all", status: "all" },
   activeCase: null,
   lastOutcome: null,
 };
@@ -599,15 +607,19 @@ function caseStatus(id) {
 }
 
 function summarizeCases() {
+  const filtered = state.cases.filter((tc) => {
+    if (state.filters.team !== "all" && tc.team !== state.filters.team) return false;
+    return true;
+  });
   const summary = {
-    total: state.cases.length,
+    total: filtered.length,
     pass: 0,
     fail: 0,
     blocked: 0,
     pending: 0,
     recorded: 0,
   };
-  for (const tc of state.cases) {
+  for (const tc of filtered) {
     const status = caseStatus(tc.id);
     if (status === "pass" || status === "fail" || status === "blocked") {
       summary[status] += 1;
@@ -654,16 +666,46 @@ function filterChip(label, active, onClick) {
 }
 
 function renderCaseFilters() {
+  // Team filter (3A / 3B / All)
+  const teamBox = $("teamFilter");
+  if (teamBox) {
+    teamBox.replaceChildren();
+    const teams = ["all", "3A", "3B"];
+    for (const team of teams) {
+      let count, label;
+      if (team === "all") {
+        count = state.cases.length;
+        label = "All teams";
+      } else {
+        count = state.cases.filter((tc) => tc.team === team).length;
+        label = TEAM_LABELS[team] || team;
+      }
+      teamBox.append(
+        filterChip(`${label} · ${count}`, state.filters.team === team, () => {
+          state.filters.team = team;
+          state.filters.group = "all";
+          state.filters.status = "all";
+          renderCases();
+        })
+      );
+    }
+  }
+
+  // Group filter (module) - filtered by selected team
   const groupBox = $("groupFilter");
   groupBox.replaceChildren();
+  const filteredByTeam = state.cases.filter((tc) => {
+    if (state.filters.team !== "all" && tc.team !== state.filters.team) return false;
+    return true;
+  });
   groupBox.append(
-    filterChip(`All modules · ${state.cases.length}`, state.filters.group === "all", () => {
+    filterChip(`All modules · ${filteredByTeam.length}`, state.filters.group === "all", () => {
       state.filters.group = "all";
       renderCases();
     })
   );
-  for (const group of [...new Set(state.cases.map((tc) => tc.group))]) {
-    const count = state.cases.filter((tc) => tc.group === group).length;
+  for (const group of [...new Set(filteredByTeam.map((tc) => tc.group))]) {
+    const count = filteredByTeam.filter((tc) => tc.group === group).length;
     groupBox.append(
       filterChip(`${GROUP_LABELS[group] || group} · ${count}`, state.filters.group === group, () => {
         state.filters.group = group;
@@ -943,6 +985,7 @@ function renderCases() {
   list.replaceChildren();
 
   const visible = state.cases.filter((tc) => {
+    if (state.filters.team !== "all" && tc.team !== state.filters.team) return false;
     if (state.filters.group !== "all" && tc.group !== state.filters.group) return false;
     if (state.filters.status !== "all" && caseStatus(tc.id) !== state.filters.status) return false;
     return true;
@@ -958,7 +1001,10 @@ function renderCases() {
 function refreshCase(id) {
   const tc = state.cases.find((c) => c.id === id);
   const current = document.getElementById(`case-${id}`);
-  const filteredOut = state.filters.status !== "all" && caseStatus(id) !== state.filters.status;
+  const filteredOut =
+    (state.filters.team !== "all" && tc?.team !== state.filters.team) ||
+    (state.filters.status !== "all" && caseStatus(id) !== state.filters.status) ||
+    (state.filters.group !== "all" && tc?.group !== state.filters.group);
 
   if (!tc || !current || filteredOut) {
     renderCases();
@@ -998,6 +1044,7 @@ function exportResults(format) {
     const record = state.results[tc.id] || {};
     return {
       id: tc.id,
+      team: tc.team,
       req: tc.req,
       technique: tc.technique,
       group: tc.group,
@@ -1023,7 +1070,7 @@ function exportResults(format) {
     return;
   }
 
-  const columns = ["id", "req", "technique", "group", "title", "status", "actual", "notes", "updatedAt"];
+  const columns = ["id", "team", "req", "technique", "group", "title", "status", "actual", "notes", "updatedAt"];
   const csv = [columns, ...rows.map((row) => columns.map((column) => row[column]))]
     .map((cells) => cells.map(csvCell).join(","))
     .join("\r\n");

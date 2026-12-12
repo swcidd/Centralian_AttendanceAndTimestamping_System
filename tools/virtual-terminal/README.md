@@ -135,12 +135,13 @@ so it is also useful for checking UID normalisation (lowercase, punctuation).
 
 ### View 3 — Test cases
 
-The Formative 1 manual suite, with a real result for every case.
+The Formative 1 manual suite for both CATS subteams.
 
-1. Open **Test cases**. The list shows the 44 cases from the report — ID,
-   requirement, technique, preconditions, steps, test data and expected result,
-   grouped by module.
-2. Filter by module or by result, then run the case.
+- **CATS Team A (Subteam 3A)** — 24 cases across Login & roles, Courses, Students & enrollment, Attendance history.
+- **CATS Team B (Subteam 3B)** — 44 cases across Sessions & room modes, Live attendance, Tap function.
+
+1. Open **Test cases**. Use the **Team** filter to switch between 3A, 3B, or All teams.
+2. Filter further by module or by result, then run the case.
 3. Record what you saw:
    - **Pass / Fail / Blocked** sets the result immediately; **Clear** returns
      the case to Pending.
@@ -293,6 +294,10 @@ npm test
 - A live-mode test against a stand-in `ingest-tap` that recomputes the HMAC and
   asserts it matches the firmware's `MAC + timestamp + UID` scheme (Unix
   seconds, lowercase hex), and that attendance taps carry no `student_info`.
+
+The test cases view includes **68 Formative 1 manual cases**:
+- **CATS Team A (Subteam 3A)** — 24 cases (Login & roles, Courses, Students & enrollment, Attendance history).
+- **CATS Team B (Subteam 3B)** — 44 cases (Sessions & room modes, Live attendance, Tap function).
 
 ## Security
 

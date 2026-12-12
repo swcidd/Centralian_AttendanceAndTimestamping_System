@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CATS Virtual Terminal</title>
+    <meta
+      name="description"
+      content="A protocol-equivalent virtual NFC terminal for the Centralian Attendance and Timestamping System."
+    />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232b355a'/%3E%3Ccircle cx='16' cy='16' r='6' fill='none' stroke='%23e76f1d' stroke-width='2.5'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="5" width="18" height="14" rx="3" />
+            <path d="M7 9h6M7 13h3" stroke-linecap="round" />
+            <circle cx="17" cy="11" r="2.2" />
+          </svg>
+        </div>
+        <div>
+          <p class="eyebrow">Centralian Attendance &amp; Timestamping System</p>
+          <h1>Virtual Terminal</h1>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="modeBadge" class="mode-badge is-loading">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="modeText">Connecting…</span>
+        </span>
+        <button id="settingsBtn" class="icon-button" type="button" aria-label="Terminal settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.6 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="kicker">No PN532 required</p>
+          <h2>Encode a card. Scan a card. Watch CATS react.</h2>
+          <p class="lede">
+            This terminal reproduces the ESP32 request exactly — same payload, same
+            HMAC-SHA256 signature, same edge function — so you can run the scanning
+            flow on a laptop.
+          </p>
+        </div>
+
+        <nav class="steps" aria-label="Terminal views">
+          <button id="tabEncode" class="step is-active" type="button" aria-current="page">
+            <span class="step-num">01</span>
+            <span>
+              <strong>Detail encoding</strong>
+              <small>Write a virtual card</small>
+            </span>
+          </button>
+          <span class="step-line" aria-hidden="true"></span>
+          <button id="tabScan" class="step" type="button">
+            <span class="step-num">02</span>
+            <span>
+              <strong>Detail scanning</strong>
+              <small>Tap at the reader</small>
+            </span>
+          </button>
+        </nav>
+      </section>
+
+      <div id="mockNote" class="notice is-hidden" role="note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M12 9v4M12 17h.01" stroke-linecap="round" />
+          <path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        </svg>
+        <p>
+          <strong>Mock mode.</strong>
+          <span id="mockNoteText">Responses are simulated locally.</span>
+          Add <code>SUPABASE_URL</code> and <code>DEVICE_PSK</code> to
+          <code>.env</code> and restart to hit the real <code>ingest-tap</code>.
+        </p>
+      </div>
+
+      <!-- ------------------------------------------------------------ view 1 -->
+      <section id="encodeView" class="view" aria-labelledby="encodeHeading">
+        <div class="grid two">
+          <article class="panel">
+            <header class="panel-head">
+              <div>
+                <p class="kicker">View one</p>
+                <h3 id="encodeHeading">Detail encoding</h3>
+              </div>
+              <span class="tag">writes locally</span>
+            </header>
+
+            <p class="panel-copy">
+              Enter the three fields printed on a student card. The terminal assigns
+              the next virtual ID and stores the payload, exactly like writing JSON
+              to a MIFARE card.
+            </p>
+
+            <div class="uid-card">
+              <div>
+                <p class="uid-label">Next virtual ID</p>
+                <strong id="nextUid" class="uid-value">UID-0000</strong>
+                <p id="nextUidNormalized" class="uid-normal">sent as D0000 (backend drops non-hex)</p>
+              </div>
+              <span class="auto-chip">auto</span>
+            </div>
+
+            <form id="encodeForm" novalidate>
+              <div class="field">
+                <label for="schoolId">School ID</label>
+                <input
+                  id="schoolId"
+                  name="schoolId"
+                  type="text"
+                  placeholder="25-1809-52"
+                  autocomplete="off"
+                  maxlength="40"
+                  required
+                />
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="firstName">First name</label>
+                  <input
+                    id="firstName"
+                    name="firstName"
+                    type="text"
+                    placeholder="Sherwin Sid"
+                    autocomplete="off"
+                    maxlength="80"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="lastName">Last name</label>
+                  <input
+                    id="lastName"
+                    name="lastName"
+                    type="text"
+                    placeholder="Sañol"
+                    autocomplete="off"
+                    maxlength="80"
+                    required
+                  />
+                </div>
+              </div>
+
+              <p id="byteHint" class="byte-hint">0 / 336 bytes of card payload</p>
+
+              <p id="encodeError" class="form-error is-hidden" role="alert"></p>
+
+              <button id="encodeBtn" class="button primary wide" type="submit">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="3" />
+                  <path d="M8 10h8M8 14h5" stroke-linecap="round" />
+                </svg>
+                Encode virtual card
+              </button>
+            </form>
+
+            <div id="encodeSuccess" class="success-card is-hidden" role="status">
+              <div class="success-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="m5 12.5 4.5 4.5L19 7.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+              <div>
+                <p class="success-title">Card encoded</p>
+                <p class="success-meta">
+                  <span id="successUid" class="mono">UID-0000</span>
+                  <span id="successName">Student name</span>
+                </p>
+              </div>
+              <button id="scanNowBtn" class="button ghost small" type="button">
+                Scan it
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+          </article>
+
+          <article class="panel">
+            <header class="panel-head">
+              <div>
+                <p class="kicker">Virtual wallet</p>
+                <h3>Encoded cards</h3>
+              </div>
+              <span id="cardCount" class="count">0 cards</span>
+            </header>
+
+            <div id="emptyCards" class="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="3" y="6" width="18" height="12" rx="3" />
+                  <path d="M3 10h18" />
+                  <circle cx="7.5" cy="14" r="1" fill="currentColor" stroke="none" />
+                </svg>
+              </div>
+              <p><strong>No cards yet.</strong></p>
+              <p>Encode the first card and it will appear here, ready to scan.</p>
+            </div>
+
+            <ul id="cardList" class="card-list" aria-label="Encoded virtual cards"></ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------------------ view 2 -->
+      <section id="scanView" class="view is-hidden" aria-labelledby="scanHeading">
+        <div class="grid two scan-grid">
+          <article class="panel">
+            <header class="panel-head">
+              <div>
+                <p class="kicker">View two</p>
+                <h3 id="scanHeading">Detail scanning</h3>
+              </div>
+              <span id="scanCount" class="count">0 cards</span>
+            </header>
+
+            <p class="panel-copy">
+              Choose the virtual ID presented to the reader, then pick what the room
+              is doing: enrolling the student or checking attendance.
+            </p>
+
+            <div id="scanEmpty" class="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" stroke-linecap="round" />
+                  <circle cx="12" cy="12" r="2.5" />
+                </svg>
+              </div>
+              <p><strong>Nothing to scan.</strong></p>
+              <p>Encode a virtual card first.</p>
+              <button id="goEncodeBtn" class="button ghost small" type="button">
+                Go to encoding
+              </button>
+            </div>
+
+            <div id="scanCardList" class="scan-list" role="listbox" aria-label="Virtual IDs"></div>
+
+            <details class="custom-scan">
+              <summary>Test an unregistered UID</summary>
+              <p class="help">
+                Sends any UID you type, signed the same way — for the unknown-card
+                and not-enrolled cases.
+              </p>
+              <form id="customUidForm" class="custom-scan-form">
+                <input
+                  id="customUid"
+                  type="text"
+                  class="mono"
+                  placeholder="DEADBEEF"
+                  autocomplete="off"
+                  maxlength="64"
+                  aria-label="Custom UID"
+                />
+                <select id="customIntent" aria-label="Action for the custom UID">
+                  <option value="attend">Check attendance</option>
+                  <option value="enroll">Encode to masterlist</option>
+                </select>
+                <button class="button ghost small" type="submit">Send</button>
+              </form>
+            </details>
+          </article>
+
+          <article class="panel reader-panel">
+            <header class="panel-head">
+              <div>
+                <p class="kicker">Reader</p>
+                <h3>Virtual terminal</h3>
+              </div>
+              <button id="editMacBtn" class="link-button" type="button">
+                <span id="deviceMacLabel" class="mono">AA:BB:CC:DD:EE:01</span>
+                <span>edit</span>
+              </button>
+            </header>
+
+            <div id="terminalPanel" class="terminal">
+              <div class="terminal-bar">
+                <span class="led" aria-hidden="true"></span>
+                <span>CATS reader</span>
+                <span id="terminalMode" class="terminal-mode">ready</span>
+              </div>
+              <div class="terminal-screen">
+                <div class="nfc-mark" aria-hidden="true">
+                  <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <circle cx="24" cy="24" r="5" />
+                    <path d="M31 17a10 10 0 0 1 0 14M38 10a20 20 0 0 1 0 28" stroke-linecap="round" />
+                    <path d="M17 17a10 10 0 0 0 0 14M10 10a20 20 0 0 0 0 28" stroke-linecap="round" opacity=".28" />
+                  </svg>
+                </div>
+                <p id="terminalState">Ready to scan</p>
+                <small id="terminalSub">Choose a virtual ID to begin</small>
+              </div>
+            </div>
+
+            <div id="selectedCard" class="selected-card is-hidden">
+              <span class="tag">presented</span>
+              <p>
+                <strong id="selectedUid" class="mono">UID-0000</strong>
+                <span id="selectedName">Student name</span>
+              </p>
+              <p id="selectedSchool" class="muted mono">25-1809-52</p>
+            </div>
+
+            <div class="actions">
+              <button id="enrollBtn" class="action-button enroll" type="button" disabled>
+                <span class="action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="9" cy="8" r="3.2" />
+                    <path d="M3.5 19a5.5 5.5 0 0 1 11 0M18 8v6M15 11h6" stroke-linecap="round" />
+                  </svg>
+                </span>
+                <span class="action-copy">
+                  <strong>Encode to student masterlist</strong>
+                  <small>Sends student_info · requires Registration Mode</small>
+                </span>
+                <svg class="action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+
+              <button id="attendBtn" class="action-button attend" type="button" disabled>
+                <span class="action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="4" width="18" height="17" rx="3" />
+                    <path d="M8 2v4M16 2v4M3 9h18" stroke-linecap="round" />
+                    <path d="m8.5 14.5 2.2 2.2 4.8-4.7" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span class="action-copy">
+                  <strong>Check attendance</strong>
+                  <small>Sends UID only · requires Scanning mode</small>
+                </span>
+                <svg class="action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+
+            <div id="resultPanel" class="result is-empty" aria-live="polite">
+              <div class="result-head">
+                <span id="resultStatus" class="status-pill">No scan yet</span>
+                <span id="resultTime" class="result-time"></span>
+              </div>
+              <p id="resultTitle" class="result-title">Results appear here</p>
+              <p id="resultDetail" class="result-detail">
+                Pick a virtual ID, then choose an action. The request is signed with
+                DEVICE_PSK on the server.
+              </p>
+              <details id="resultRawWrap" class="raw is-hidden">
+                <summary>Request result</summary>
+                <pre id="resultRaw"></pre>
+              </details>
+            </div>
+          </article>
+        </div>
+
+        <article class="panel log-panel">
+          <header class="panel-head">
+            <div>
+              <p class="kicker">This session</p>
+              <h3>Scan log</h3>
+            </div>
+            <span id="logCount" class="count">0 scans</span>
+          </header>
+          <div id="emptyLog" class="empty-state compact">
+            <p>No scans in this session yet.</p>
+          </div>
+          <ol id="sessionLog" class="session-log"></ol>
+        </article>
+      </section>
+
+      <footer class="footer">
+        <p>
+          Requests are signed on the server with <code>DEVICE_PSK</code>; the key
+          never reaches the browser. This tool never replaces the instructor's
+          Start/Stop controls in the CATS dashboard.
+        </p>
+      </footer>
+    </main>
+
+    <dialog id="settingsDialog" class="settings">
+      <form method="dialog" class="settings-card">
+        <header class="panel-head">
+          <div>
+            <p class="kicker">Configuration</p>
+            <h3>Terminal settings</h3>
+          </div>
+          <button id="closeSettingsBtn" class="icon-button" type="submit" value="close" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m6 6 12 12M18 6 6 18" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+
+        <div class="field">
+          <label for="deviceMacInput">Device MAC</label>
+          <input id="deviceMacInput" class="mono" type="text" maxlength="32" spellcheck="false" />
+          <p class="help">
+            Must match a row in <code>devices.device_id</code>. The room is derived
+            from that row, never from the browser.
+          </p>
+        </div>
+
+        <div class="settings-row">
+          <div>
+            <p class="settings-label">Backend mode</p>
+            <p id="modeDetail" class="settings-value">Checking…</p>
+          </div>
+          <button id="pingBtn" class="button ghost small" type="button">Test connection</button>
+        </div>
+        <p id="pingResult" class="ping-result" role="status"></p>
+
+        <div class="settings-row danger-row">
+          <div>
+            <p class="settings-label">Reset virtual terminal</p>
+            <p class="settings-value">
+              Clears the virtual wallet and restarts at UID-0000. Dashboard
+              sessions and database rows are not touched.
+            </p>
+          </div>
+          <button id="resetTerminalBtn" class="button danger small" type="button">Reset</button>
+        </div>
+
+        <div class="settings-actions">
+          <button id="saveMacBtn" class="button primary" type="button">Save MAC</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

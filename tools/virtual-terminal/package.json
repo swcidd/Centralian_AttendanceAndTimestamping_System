@@ -1,0 +1,14 @@
+{
+  "name": "cats-virtual-terminal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Protocol-equivalent virtual NFC terminal for the Centralian Attendance and Timestamping System.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

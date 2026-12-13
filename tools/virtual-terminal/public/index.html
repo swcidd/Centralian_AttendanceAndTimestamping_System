@@ -400,6 +400,88 @@
           </div>
           <ol id="sessionLog" class="session-log"></ol>
         </article>
+
+        <!-- ------------------------------------------- test case runner -->
+        <article class="panel test-case-runner is-hidden" id="testCaseRunner">
+          <header class="panel-head">
+            <div>
+              <p class="kicker">Test case runner</p>
+              <h3 id="runnerCaseTitle">Test Case</h3>
+            </div>
+            <button id="closeRunnerBtn" class="icon-button" type="button" aria-label="Close test case runner">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="m6 6 12 12M18 6 6 18" stroke-linecap="round" />
+              </svg>
+            </button>
+          </header>
+
+          <div class="runner-meta">
+            <div class="runner-field">
+              <p class="runner-label">Case</p>
+              <p id="runnerCaseId" class="mono">TC-00</p>
+            </div>
+            <div class="runner-field">
+              <p class="runner-label">Requirement</p>
+              <p id="runnerCaseReq" class="mono">REQ-00</p>
+            </div>
+            <div class="runner-field">
+              <p class="runner-label">Technique</p>
+              <p id="runnerCaseTechnique" class="mono">EP</p>
+            </div>
+            <div class="runner-field">
+              <p class="runner-label">Status</p>
+              <span id="runnerCaseStatus" class="status-pill">Pending</span>
+            </div>
+          </div>
+
+          <div class="runner-section">
+            <p class="runner-section-title">Preconditions</p>
+            <ul id="runnerPreconditions" class="runner-list"></ul>
+          </div>
+
+          <div class="runner-section">
+            <p class="runner-section-title">Steps</p>
+            <ol id="runnerSteps" class="runner-step-list"></ol>
+          </div>
+
+          <div class="runner-section">
+            <div class="runner-section-row">
+              <p class="runner-section-title">Test data</p>
+              <button id="copyDataBtn" class="button ghost small" type="button" title="Copy test data to payload editor">Copy → payload</button>
+            </div>
+            <ul id="runnerTestData" class="runner-list"></ul>
+          </div>
+
+          <div class="runner-section">
+            <p class="runner-section-title">Expected result</p>
+            <ul id="runnerExpected" class="runner-list"></ul>
+          </div>
+
+          <!-- ------------------------------------------- manual payload editor -->
+          <div class="runner-section runner-payload-section">
+            <div class="runner-section-row">
+              <p class="runner-section-title">Manual payload</p>
+              <span id="payloadIndicator" class="count">editable JSON sent to /api/tap</span>
+            </div>
+            <textarea id="manualPayload" class="mono" rows="6" spellcheck="false" placeholder='{
+  "uid": "UID-0000",
+  "intent": "attend",
+  "deviceMac": "AA:BB:CC:DD:EE:01"
+}'></textarea>
+            <div class="runner-payload-actions">
+              <button id="sendEnrollBtn" class="button primary" type="button">
+                <span>Encode to student masterlist</span>
+                <small>intent: enroll</small>
+              </button>
+              <button id="sendAttendBtn" class="button primary" type="button">
+                <span>Check attendance</span>
+                <small>intent: attend</small>
+              </button>
+              <button id="resetPayloadBtn" class="button ghost small" type="button">Reset to case default</button>
+            </div>
+            <p id="payloadError" class="form-error is-hidden" role="alert"></p>
+          </div>
+        </article>
       </section>
 
       <!-- ------------------------------------------------------------ view 3 -->

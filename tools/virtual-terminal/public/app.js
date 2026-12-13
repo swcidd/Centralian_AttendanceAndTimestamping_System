@@ -35,6 +35,8 @@ const state = {
   filters: { team: "all", group: "all", status: "all", search: "" },
   activeCase: null,
   lastOutcome: null,
+  stepProgress: {},
+  manualPayload: { uid: "", intent: "attend", deviceMac: "" },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -137,7 +139,10 @@ function showView(name, updateHash = true) {
     }
   }
 
-  if (name === "scan") renderScanList();
+  if (name === "scan") {
+    renderScanList();
+    if (state.activeCase) renderTestCaseRunner();
+  }
   if (name === "cases") renderCases();
 
   // replaceState (not location.hash) so this never fires hashchange.
@@ -828,6 +833,7 @@ function prefillCase(id) {
 
   state.activeCase = id;
   showCaseBanner();
+  renderTestCaseRunner();
   toast(`${id} · ${intent === "enroll" ? "encode" : "attendance"} — tap when ready`);
 }
 
@@ -888,6 +894,7 @@ async function recordFromBanner(status) {
   toast(`${id} → ${status}`);
   state.activeCase = null;
   setHidden($("caseBanner"), true);
+  setHidden($("testCaseRunner"), true);
   showView("cases");
   scrollToCase(id);
 }
@@ -1048,6 +1055,134 @@ function refreshCase(id) {
   renderProgress();
 }
 
+// ---------------------------------------------------------------- test case runner
+
+// Build the default manual payload from a case's test data / UID hints.
+function defaultPayloadForCase(tc) {
+  const uid = caseUid(tc) || "";
+  const intent = prefillIntent(tc) || "attend";
+  return { uid, intent, deviceMac: state.mac };
+}
+
+function initManualPayload(tc) {
+  state.manualPayload = defaultPayloadForCase(tc);
+  $("manualPayload").value = JSON.stringify(state.manualPayload, null, 2);
+  $("payloadError").textContent = "";
+  setHidden($("payloadError"), true);
+}
+
+function renderTestCaseRunner() {
+  const runner = $("testCaseRunner");
+  const tc = state.cases.find((c) => c.id === state.activeCase);
+  if (!tc) {
+    setHidden(runner, true);
+    return;
+  }
+  setHidden(runner, false);
+
+  // Meta
+  $("runnerCaseId").textContent = tc.id;
+  $("runnerCaseReq").textContent = tc.req;
+  $("runnerCaseTechnique").textContent = tc.technique;
+  $("runnerCaseTitle").textContent = tc.title;
+
+  const record = state.results[tc.id] || null;
+  const status = record ? record.status : "pending";
+  const statusPill = $("runnerCaseStatus");
+  statusPill.textContent =
+    status.charAt(0).toUpperCase() + status.slice(1);
+  statusPill.className = `status-pill${
+    status === "pass" ? " is-ok" : status === "fail" ? " is-warn" : status === "blocked" ? " is-error" : ""
+  }`;
+
+  // Preconditions
+  const preList = $("runnerPreconditions");
+  preList.replaceChildren();
+  for (const p of tc.preconditions) preList.append(el("li", null, p));
+
+  // Steps with checkboxes
+  const stepList = $("runnerSteps");
+  stepList.replaceChildren();
+  const done = new Set(state.stepProgress[tc.id] || []);
+  tc.steps.forEach((step, i) => {
+    const item = el("li", "runner-step-item");
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.checked = done.has(i);
+    cb.id = `runner-step-${tc.id}-${i}`;
+    cb.addEventListener("change", () => toggleStep(tc.id, i, cb.checked));
+    item.append(cb);
+    const label = el("label", null, step);
+    label.htmlFor = cb.id;
+    item.append(label);
+    stepList.append(item);
+  });
+
+  // Test data
+  const dataList = $("runnerTestData");
+  dataList.replaceChildren();
+  for (const d of tc.data) dataList.append(el("li", null, d));
+
+  // Expected result
+  const expList = $("runnerExpected");
+  expList.replaceChildren();
+  for (const e of tc.expected) expList.append(el("li", null, e));
+
+  // Payload editor
+  initManualPayload(tc);
+}
+
+function toggleStep(caseId, stepIndex, checked) {
+  if (!state.stepProgress[caseId]) state.stepProgress[caseId] = [];
+  const steps = state.stepProgress[caseId];
+  if (checked && !steps.includes(stepIndex)) steps.push(stepIndex);
+  if (!checked) {
+    const pos = steps.indexOf(stepIndex);
+    if (pos >= 0) steps.splice(pos, 1);
+  }
+  renderTestCaseRunner();
+}
+
+async function sendManualTap(intent) {
+  const input = $("manualPayload").value.trim();
+  let payload;
+  try {
+    payload = JSON.parse(input);
+  } catch (err) {
+    $("payloadError").textContent = `Invalid JSON: ${err.message}`;
+    setHidden($("payloadError"), false);
+    return;
+  }
+  payload.intent = intent;
+  if (!payload.uid) {
+    $("payloadError").textContent = "uid is required.";
+    setHidden($("payloadError"), false);
+    return;
+  }
+  if (!payload.deviceMac) payload.deviceMac = state.mac;
+
+  state.manualPayload = payload;
+  $("payloadError").textContent = "";
+  setHidden($("payloadError"), true);
+
+  // Reuse the existing scan() flow with the manual payload values.
+  await scan(intent, payload.uid, payload.deviceMac);
+}
+
+function resetManualPayload() {
+  const tc = state.cases.find((c) => c.id === state.activeCase);
+  if (!tc) return;
+  initManualPayload(tc);
+}
+
+function closeRunner() {
+  state.activeCase = null;
+  setHidden($("testCaseRunner"), true);
+  setHidden($("caseBanner"), true);
+  renderCases();
+}
+
+// ---------------------------------------------------------------- settings
 function csvCell(value) {
   const text = String(value ?? "");
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -1237,6 +1372,30 @@ function wire() {
   $("caseClearBtn").addEventListener("click", () => {
     state.activeCase = null;
     setHidden($("caseBanner"), true);
+    setHidden($("testCaseRunner"), true);
+  });
+
+  $("closeRunnerBtn").addEventListener("click", closeRunner);
+  $("sendEnrollBtn").addEventListener("click", () => sendManualTap("enroll"));
+  $("sendAttendBtn").addEventListener("click", () => sendManualTap("attend"));
+  $("resetPayloadBtn").addEventListener("click", resetManualPayload);
+  $("copyDataBtn").addEventListener("click", () => {
+    const tc = state.cases.find((c) => c.id === state.activeCase);
+    if (!tc) return;
+    const payload = { ...defaultPayloadForCase(tc) };
+    // Merge test data values that look like key=value into the payload.
+    for (const d of tc.data) {
+      const m = d.match(/^(\w+)\s*[:=]\s*(.+)$/);
+      if (m) payload[m[1].trim()] = m[2].trim();
+    }
+    state.manualPayload = payload;
+    $("manualPayload").value = JSON.stringify(state.manualPayload, null, 2);
+    $("payloadError").textContent = "";
+    setHidden($("payloadError"), true);
+  });
+  $("manualPayload").addEventListener("input", () => {
+    $("payloadError").textContent = "";
+    setHidden($("payloadError"), true);
   });
 
   $("encodeForm").addEventListener("submit", submitEncode);

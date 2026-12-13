@@ -1059,7 +1059,13 @@ function refreshCase(id) {
 
 // Build the default manual payload from a case's test data / UID hints.
 function defaultPayloadForCase(tc) {
-  const uid = caseUid(tc) || "";
+  // Some cases are about the device or the mode, not the card, so their test
+  // data carries no UID. Fall back to the encoded wallet card, then to the
+  // seed card, so the send buttons stay usable without hand-editing.
+  const uid =
+    caseUid(tc) ||
+    (state.cards.length ? state.cards[0].uid : "") ||
+    "A1B2C3D4";
   const intent = prefillIntent(tc) || "attend";
   return { uid, intent, deviceMac: state.mac };
 }

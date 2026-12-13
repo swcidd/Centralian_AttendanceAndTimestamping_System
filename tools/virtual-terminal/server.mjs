@@ -277,7 +277,7 @@ function createMock() {
 }
 
 // ---------------------------------------------------------------- server
-export function createTerminalServer(options = {}) {
+export async function createTerminalServer(options = {}) {
   const root = options.root ?? HERE;
   const publicDir = path.join(root, "public");
   const dataFile = options.dataFile ?? path.join(root, "data", "cards.json");
@@ -292,19 +292,38 @@ export function createTerminalServer(options = {}) {
     options.defaultDeviceMac ??
     process.env.DEFAULT_DEVICE_MAC ??
     "AA:BB:CC:DD:EE:01";
+  const databaseUrl = String(
+    options.databaseUrl ?? process.env.DATABASE_URL ?? ""
+  ).replace(/\/+$/, "");
 
+  // Three modes: mock (no backend), local (local Postgres), live (Supabase Edge Functions)
   const forcedMock = /^(1|true|yes)$/i.test(String(options.mock ?? process.env.MOCK ?? ""));
-  const missingEnv = !supabaseUrl || !devicePsk;
-  const mock = forcedMock || missingEnv;
-  const mockReason = forcedMock
-    ? "MOCK=1 is set"
-    : missingEnv
-      ? "SUPABASE_URL / DEVICE_PSK are not set in .env"
-      : null;
+  const forcedLocal = /^(1|true|yes)$/i.test(String(options.local ?? process.env.LOCAL_DB ?? ""));
+  const hasCloud = supabaseUrl && devicePsk;
+  const hasLocal = databaseUrl;
+
+  let mode, modeReason;
+  if (forcedMock || (!hasCloud && !hasLocal)) {
+    mode = "mock";
+    modeReason = forcedMock ? "MOCK=1 is set" : "No SUPABASE_URL/DEVICE_PSK and no DATABASE_URL";
+  } else if (forcedLocal || (!hasCloud && hasLocal)) {
+    mode = "local";
+    modeReason = forcedLocal ? "LOCAL_DB=1 is set" : "DATABASE_URL set, no cloud credentials";
+  } else {
+    mode = "live";
+    modeReason = "SUPABASE_URL and DEVICE_PSK present";
+  }
 
   const store = createStore(dataFile);
   const results = createResults(resultsFile);
   const mockBackend = createMock();
+
+  // Initialize local backend if needed
+  let localBackend = null;
+  if (mode === "local") {
+    const { createLocalBackend } = await import("./local-db.mjs");
+    localBackend = await createLocalBackend({ databaseUrl, psk: devicePsk });
+  }
 
   function resultsSummary() {
     const all = results.all();
@@ -479,14 +498,29 @@ export function createTerminalServer(options = {}) {
 
     const card = store.find(uid);
     const started = Date.now();
-    const outcome = mock
-      ? mockBackend.tap({ card, intent })
-      : await liveTap({ uid, deviceMac, intent });
+    let outcome;
+    if (mode === "mock") {
+      outcome = mockBackend.tap({ card, intent });
+    } else if (mode === "local" && localBackend) {
+      outcome = await localBackend.tap({
+        device_mac: deviceMac,
+        nfc_uid: uid,
+        timestamp: Math.floor(Date.now() / 1000),
+        signature: createHmac("sha256", devicePsk).update(`${deviceMac}${Math.floor(Date.now() / 1000)}${uid}`).digest("hex"),
+        student_info: intent === "enroll" && card ? {
+          school_id: card.schoolId,
+          first_name: card.firstName,
+          last_name: card.lastName,
+        } : undefined,
+      });
+    } else {
+      outcome = await liveTap({ uid, deviceMac, intent });
+    }
 
     return {
       status: outcome.status,
       body: {
-        mode: mock ? "mock" : "live",
+        mode,
         intent,
         uid,
         normalizedUid: normalizeUid(uid),
@@ -517,8 +551,8 @@ export function createTerminalServer(options = {}) {
       // ---- config / status ------------------------------------------------
       if (pathname === "/api/config" && req.method === "GET") {
         return sendJson(res, 200, {
-          mode: mock ? "mock" : "live",
-          mockReason,
+          mode: mode,
+          modeReason,
           defaultDeviceMac,
           targetHost: supabaseUrl ? new URL(supabaseUrl).host : null,
           nextUid: store.nextUid(),
@@ -526,7 +560,7 @@ export function createTerminalServer(options = {}) {
       }
 
       if (pathname === "/api/ping" && req.method === "GET") {
-        if (mock) return sendJson(res, 200, { ok: true, mode: "mock" });
+        if (mode === "mock") return sendJson(res, 200, { ok: true, mode: "mock" });
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 6_000);
         try {
@@ -649,7 +683,7 @@ export function createTerminalServer(options = {}) {
           nfcpy: true,
           reader: true,
           virtual: true,
-          mode: mock ? "mock" : "live",
+          mode: mode,
         });
       }
 
@@ -720,8 +754,9 @@ export function createTerminalServer(options = {}) {
     server,
     store,
     results,
-    mock,
-    mockReason,
+    mock: mode === "mock",
+    modeReason: modeReason,
+    mode,
     config: { supabaseUrl, defaultDeviceMac, dataFile, resultsFile, caseCount: caseIds.size },
   };
 }
@@ -729,7 +764,7 @@ export function createTerminalServer(options = {}) {
 export async function startServer(options = {}) {
   const port = Number(options.port ?? process.env.PORT ?? 8787);
   const host = options.host ?? process.env.HOST ?? "127.0.0.1";
-  const app = createTerminalServer(options);
+  const app = await createTerminalServer(options);
 
   await new Promise((resolve, reject) => {
     app.server.once("error", reject);
@@ -748,14 +783,16 @@ const invokedDirectly =
 if (invokedDirectly) {
   loadEnv(path.join(HERE, ".env"));
 
-  const { port, host, mock, mockReason, config } = await startServer();
+  const { port, host, mock, modeReason, mode, config } = await startServer();
 
   const loopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
   console.log(`CATS Virtual Terminal → http://${host}:${port}`);
   console.log(
     mock
-      ? `Mode: MOCK (${mockReason}) — responses are simulated locally.`
-      : `Mode: LIVE → ${config.supabaseUrl}/functions/v1/ingest-tap`
+      ? `Mode: MOCK (${modeReason}) — responses are simulated locally.`
+      : mode === "local"
+        ? `Mode: LOCAL → local PostgreSQL (${config.supabaseUrl})`
+        : `Mode: LIVE → ${config.supabaseUrl}/functions/v1/ingest-tap`
   );
   if (!loopback) {
     console.warn(

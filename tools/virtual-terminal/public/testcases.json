@@ -1,1205 +1,248 @@
 {
-  "source": "SE 2240 Formative 1 — Group 3 CATS, Subteam B (report content)",
-  "generated": "2026-12-13",
+  "source": "SE 2240 Formative 1 — Group 3 CATS Subteam B (report CATS_F1_Test_Plan_Subteam_B.docx)",
+  "generated": "2026-12-14",
   "groups": [
-    "Login & roles",
-    "Courses",
-    "Students & enrollment",
-    "Attendance history",
-    "Sessions and room modes",
+    "Sessions & room modes",
     "Live attendance",
-    "Tap function"
+    "Tap server function (simulated taps)"
   ],
   "cases": [
-    {
-      "id": "3A-TC-01",
-      "req": "3A-REQ-01",
-      "technique": "EP",
-      "title": "Valid instructor signs in with email and password",
-      "group": "Login & roles",
-      "preconditions": [
-        "Instructor account exists in Supabase Auth (email/password provider).",
-        "No active session in the browser."
-      ],
-      "steps": [
-        "Open the CATS login page.",
-        "Enter the instructor's registered email and correct password.",
-        "Click Sign in."
-      ],
-      "data": [
-        "email: owner@test.local",
-        "password: (valid)"
-      ],
-      "expected": [
-        "Redirects to the instructor dashboard.",
-        "User profile loads with instructor role.",
-        "Subsequent protected requests include the JWT."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-02",
-      "req": "3A-REQ-01",
-      "technique": "BVA",
-      "title": "Reject login with incorrect password",
-      "group": "Login & roles",
-      "preconditions": [
-        "Instructor account exists.",
-        "No active session."
-      ],
-      "steps": [
-        "Open the login page.",
-        "Enter correct email, incorrect password.",
-        "Click Sign in."
-      ],
-      "data": [
-        "email: owner@test.local",
-        "password: wrong-password"
-      ],
-      "expected": [
-        "Error message displayed (invalid credentials).",
-        "No redirect, no session created.",
-        "No JWT issued."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-03",
-      "req": "3A-REQ-02",
-      "technique": "EP",
-      "title": "RLS denies access to another instructor's sections",
-      "group": "Login & roles",
-      "preconditions": [
-        "Instructor A owns section 101 (stubcode CS101, lecture).",
-        "Instructor B owns section 102 (stubcode CS102, lecture).",
-        "Instructor A is signed in."
-      ],
-      "steps": [
-        "As Instructor A, request the list of sections.",
-        "Verify that section 102 is not returned.",
-        "Attempt to query section 102 directly by ID."
-      ],
-      "data": [
-        "auth: Instructor A's JWT",
-        "target: section 102"
-      ],
-      "expected": [
-        "Only section 101 appears in the list.",
-        "Direct query for section 102 returns empty or 403.",
-        "No data from section 102 leaked to A."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-04",
-      "req": "3A-REQ-02",
-      "technique": "EP",
-      "title": "RLS denies access to another instructor's students",
-      "group": "Login & roles",
-      "preconditions": [
-        "Instructor A has enrolled students in section 101.",
-        "Instructor B has enrolled students in section 102.",
-        "Instructor A is signed in."
-      ],
-      "steps": [
-        "As Instructor A, request students for section 101.",
-        "As Instructor A, attempt to query students for section 102."
-      ],
-      "data": [
-        "section: 101",
-        "section: 102"
-      ],
-      "expected": [
-        "Section 101 students returned.",
-        "Section 102 query returns empty / 403.",
-        "No student data from B's section visible to A."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-05",
-      "req": "3A-REQ-02",
-      "technique": "BVA",
-      "title": "Anonymous request is rejected by RLS on all protected tables",
-      "group": "Login & roles",
-      "preconditions": [
-        "No user signed in.",
-        "Only the Supabase anon key available."
-      ],
-      "steps": [
-        "Call sections table with anon key.",
-        "Call students table with anon key.",
-        "Call enrollments table with anon key.",
-        "Call stubcode_schedules with anon key."
-      ],
-      "data": [
-        "header: apikey=anon (no Authorization)"
-      ],
-      "expected": [
-        "Each call returns 401 or 42501 (permission denied).",
-        "No rows returned from any protected table."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-06",
-      "req": "3A-REQ-02",
-      "technique": "DT",
-      "title": "Role-based access decision table across tables",
-      "group": "Login & roles",
-      "preconditions": [
-        "Instructor A owns section 101.",
-        "Instructor B owns section 102.",
-        "Both signed in with email/password."
-      ],
-      "steps": [
-        "For each table (sections, students, enrollments, stubcode_schedules):",
-        "  A queries own section → expect data.",
-        "  A queries B's section → expect empty/403.",
-        "  B queries own section → expect data.",
-        "  B queries A's section → expect empty/403."
-      ],
-      "data": [
-        "Caller = owner → data returned.",
-        "Caller = non-owner instructor → empty/403.",
-        "Caller = anonymous → 401/42501."
-      ],
-      "expected": [
-        "Every table enforces instructor_id = auth.uid() for writes.",
-        "Reads respect ownership via RLS policies on all four tables."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-07",
-      "req": "3A-REQ-03",
-      "technique": "EP",
-      "title": "Create a course with valid stubcode, name, and type",
-      "group": "Courses",
-      "preconditions": [
-        "Instructor A signed in."
-      ],
-      "steps": [
-        "Open Courses → Add Course.",
-        "Enter stubcode 'CS101', name 'Programming 1', type 'lecture'.",
-        "Submit."
-      ],
-      "data": [
-        "stubcode: CS101",
-        "name: Programming 1",
-        "type: lecture"
-      ],
-      "expected": [
-        "Course created and appears in the list.",
-        "Stubcode stored normalized (uppercase, alphanumeric only).",
-        "Owner is Instructor A."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-08",
-      "req": "3A-REQ-03",
-      "technique": "BVA",
-      "title": "Reject duplicate stubcode for same instructor (case/spacing variants)",
-      "group": "Courses",
-      "preconditions": [
-        "Instructor A already owns course with stubcode 'CS101'."
-      ],
-      "steps": [
-        "As Instructor A, attempt to create another course with stubcode 'cs101' (lowercase).",
-        "Attempt with 'CS-101' (hyphen).",
-        "Attempt with ' CS 101 ' (spaces)."
-      ],
-      "data": [
-        "variants: cs101, CS-101, ' CS 101 '"
-      ],
-      "expected": [
-        "Each attempt rejected: stubcode already exists for this instructor.",
-        "Normalization applied before uniqueness check.",
-        "No duplicate course created."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-09",
-      "req": "3A-REQ-03",
-      "technique": "EP",
-      "title": "Allow same normalized stubcode for different instructor",
-      "group": "Courses",
-      "preconditions": [
-        "Instructor A owns stubcode 'CS101'.",
-        "Instructor B signed in (owns no courses yet)."
-      ],
-      "steps": [
-        "As Instructor B, create a course with stubcode 'CS101'."
-      ],
-      "data": [
-        "stubcode: CS101",
-        "owner: Instructor B"
-      ],
-      "expected": [
-        "Course created for Instructor B.",
-        "Both instructors now have their own 'CS101' course.",
-        "RLS isolates each instructor's courses."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-10",
-      "req": "3A-REQ-03",
-      "technique": "BVA",
-      "title": "Stubcode normalization: non-alphanumeric stripped, uppercased",
-      "group": "Courses",
-      "preconditions": [
-        "Instructor A signed in."
-      ],
-      "steps": [
-        "Create courses with these raw stubcodes:",
-        "  'cs-101', 'CS 101', 'cs_101', 'Cs.101', 'cs101'.",
-        "Check the stored stubcode value for each."
-      ],
-      "data": [
-        "inputs: cs-101, CS 101, cs_101, Cs.101, cs101"
-      ],
-      "expected": [
-        "All stored as 'CS101' (uppercase, only A-Z 0-9 kept).",
-        "Second and subsequent attempts within same instructor rejected as duplicate.",
-        "Normalization matches the edge function's behavior."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-11",
-      "req": "3A-REQ-04",
-      "technique": "EP",
-      "title": "Add a schedule to a course (section)",
-      "group": "Courses",
-      "preconditions": [
-        "Instructor A owns course CS101 (lecture)."
-      ],
-      "steps": [
-        "Open course CS101 → Add schedule.",
-        "Set day=Monday, start=08:00, end=09:30, room=Room 301.",
-        "Submit."
-      ],
-      "data": [
-        "day: Monday",
-        "start: 08:00",
-        "end: 09:30",
-        "room: Room 301"
-      ],
-      "expected": [
-        "Schedule row created in stubcode_schedules.",
-        "Linked to course_stubcode=CS101, course_type=lecture.",
-        "Room 301 associated with the schedule."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-12",
-      "req": "3A-REQ-04",
-      "technique": "BVA",
-      "title": "Reject overlapping schedules for same course/type",
-      "group": "Courses",
-      "preconditions": [
-        "CS101 lecture has Monday 08:00–09:30 in Room 301."
-      ],
-      "steps": [
-        "Attempt to add Monday 08:30–10:00 in Room 302 for same course/type.",
-        "Attempt to add Monday 07:30–08:30 in Room 303."
-      ],
-      "data": [
-        "overlap: 08:30–10:00",
-        "overlap: 07:30–08:30"
-      ],
-      "expected": [
-        "Both attempts rejected: schedule overlaps existing.",
-        "No duplicate/overlapping schedule created."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-13",
-      "req": "3A-REQ-05",
-      "technique": "EP",
-      "title": "Enroll a student with a valid card UID",
-      "group": "Students & enrollment",
-      "preconditions": [
-        "Instructor A owns section CS101 lecture.",
-        "Card UID D0001 not yet in system.",
-        "Student school ID 25-0001 not yet enrolled."
-      ],
-      "steps": [
-        "Open section CS101 lecture → Enroll Student.",
-        "Enter school ID 25-0001, name 'Test Student', UID D0001.",
-        "Submit."
-      ],
-      "data": [
-        "school_id: 25-0001",
-        "name: Test Student",
-        "uid: D0001"
-      ],
-      "expected": [
-        "Student created, card linked, enrollment row inserted.",
-        "Enrollment status = active (dropped_at is null).",
-        "Student appears in the section roster."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-14",
-      "req": "3A-REQ-05",
-      "technique": "BVA",
-      "title": "Reject duplicate enrollment for same student in same section",
-      "group": "Students & enrollment",
-      "preconditions": [
-        "Student 25-0001 already enrolled in CS101 lecture."
-      ],
-      "steps": [
-        "Attempt to enroll same school_id (25-0001) in CS101 lecture again."
-      ],
-      "data": [
-        "school_id: 25-0001",
-        "section: CS101 lecture"
-      ],
-      "expected": [
-        "Error: student already enrolled in this section.",
-        "No second enrollment row created.",
-        "Existing enrollment unchanged."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-15",
-      "req": "3A-REQ-05",
-      "technique": "EP",
-      "title": "Allow same student in different sections (lecture vs lab)",
-      "group": "Students & enrollment",
-      "preconditions": [
-        "Student 25-0001 enrolled in CS101 lecture.",
-        "Section CS101 lab exists (different course_type)."
-      ],
-      "steps": [
-        "Enroll school_id 25-0001 in CS101 lab."
-      ],
-      "data": [
-        "school_id: 25-0001",
-        "section: CS101 lab"
-      ],
-      "expected": [
-        "Second enrollment created (different course_type).",
-        "Student active in both lecture and lab sections.",
-        "Each enrollment tracked independently."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-16",
-      "req": "3A-REQ-05",
-      "technique": "BVA",
-      "title": "Reject enrollment with missing or malformed card UID",
-      "group": "Students & enrollment",
-      "preconditions": [
-        "Instructor A owns CS101 lecture."
-      ],
-      "steps": [
-        "Submit enrollment with empty UID field.",
-        "Submit with UID 'NOT-HEX-GARBAGE'.",
-        "Submit with UID 'd0001' (lowercase, valid after normalization)."
-      ],
-      "data": [
-        "uid: ''",
-        "uid: 'NOT-HEX-GARBAGE'",
-        "uid: 'd0001'"
-      ],
-      "expected": [
-        "Empty UID → validation error (required).",
-        "Non-hex UID → after normalization becomes empty → error.",
-        "Lowercase 'd0001' → normalized to 'D0001' → accepted if not duplicate."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-17",
-      "req": "3A-REQ-05",
-      "technique": "EP",
-      "title": "UID formatting variants resolve to the same card",
-      "group": "Students & enrollment",
-      "preconditions": [
-        "Card D0001 enrolled to student 25-0001 in CS101 lecture."
-      ],
-      "steps": [
-        "Query/enroll with UID variants: 'd0001', 'D0001', 'd0-01', 'D0:01'.",
-        "Verify all resolve to the same student_card row."
-      ],
-      "data": [
-        "variants: d0001, D0001, d0-01, D0:01"
-      ],
-      "expected": [
-        "All normalize to 'D0001'.",
-        "No duplicate card created.",
-        "Same enrollment found regardless of input format."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-18",
-      "req": "3A-REQ-05",
-      "technique": "DT",
-      "title": "Enrollment state decision table: active → dropped → re-enrolled",
-      "group": "Students & enrollment",
-      "preconditions": [
-        "Student 25-0001 enrolled in CS101 lecture (active)."
-      ],
-      "steps": [
-        "Drop the enrollment (set dropped_at to now).",
-        "Verify enrollment no longer appears in active roster.",
-        "Re-enroll same student in same section.",
-        "Verify the original enrollment row is reactivated (not a new row)."
-      ],
-      "data": [
-        "State = active → drop → state = dropped.",
-        "State = dropped → re-enroll → state = active (same row_id)."
-      ],
-      "expected": [
-        "Dropped enrollment marked inactive, not deleted.",
-        "Re-enrollment reactivates the same row (same enrollment_id).",
-        "No duplicate enrollment row created."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-19",
-      "req": "3A-REQ-06",
-      "technique": "EP",
-      "title": "View attendance history for a section with multiple sessions",
-      "group": "Attendance history",
-      "preconditions": [
-        "Section CS101 lecture has 3 completed sessions with attendance recorded.",
-        "Session 1: 5 Present, 1 Late, 0 Absent.",
-        "Session 2: 4 Present, 2 Late, 1 Absent.",
-        "Session 3: 6 Present, 0 Late, 0 Absent.",
-        "Instructor A signed in."
-      ],
-      "steps": [
-        "Open History → select CS101 lecture.",
-        "Verify all 3 sessions listed in chronological order.",
-        "Check Present / Late / Absent counts per session."
-      ],
-      "data": [
-        "section: CS101 lecture"
-      ],
-      "expected": [
-        "Sessions listed newest-first or oldest-first consistently.",
-        "Counts match scan_logs per session.",
-        "Session date, start time, and status shown."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-20",
-      "req": "3A-REQ-06",
-      "technique": "BVA",
-      "title": "Filter history by date range (from / to boundaries)",
-      "group": "Attendance history",
-      "preconditions": [
-        "Sessions on 2026-11-01, 2026-11-08, 2026-11-15, 2026-11-22."
-      ],
-      "steps": [
-        "Set filter from 2026-11-05 to 2026-11-10 (includes only 11-08).",
-        "Set filter from 2026-11-08 to 2026-11-08 (single day, includes 11-08).",
-        "Set filter from 2026-11-16 to 2026-11-21 (excludes all).",
-        "Set filter from 2026-11-01 to 2026-11-22 (includes all)."
-      ],
-      "data": [
-        "from: 2026-11-05, to: 2026-11-10",
-        "from: 2026-11-08, to: 2026-11-08",
-        "from: 2026-11-16, to: 2026-11-21",
-        "from: 2026-11-01, to: 2026-11-22"
-      ],
-      "expected": [
-        "Only sessions within the inclusive date range shown.",
-        "Boundary dates (from and to) are inclusive.",
-        "Empty result when no sessions in range."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-21",
-      "req": "3A-REQ-06",
-      "technique": "EP",
-      "title": "Filter history by course type (lecture vs lab)",
-      "group": "Attendance history",
-      "preconditions": [
-        "CS101 has lecture section with 2 sessions.",
-        "CS101 has lab section with 1 session.",
-        "Instructor A owns both."
-      ],
-      "steps": [
-        "Select Course Type = lecture → apply filter.",
-        "Select Course Type = lab → apply filter.",
-        "Select Course Type = (all) → apply filter."
-      ],
-      "data": [
-        "type: lecture",
-        "type: lab",
-        "type: all"
-      ],
-      "expected": [
-        "Lecture filter shows only lecture sessions (2).",
-        "Lab filter shows only lab sessions (1).",
-        "All filter shows all 3 sessions."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-22",
-      "req": "3A-REQ-06",
-      "technique": "BVA",
-      "title": "Combined date + course type filter",
-      "group": "Attendance history",
-      "preconditions": [
-        "Lecture sessions on 2026-11-01 and 2026-11-15.",
-        "Lab session on 2026-11-08."
-      ],
-      "steps": [
-        "Filter: type=lecture, from=2026-11-01, to=2026-11-10.",
-        "Filter: type=lab, from=2026-11-01, to=2026-11-10."
-      ],
-      "data": [
-        "lecture + 2026-11-01 to 2026-11-10",
-        "lab + 2026-11-01 to 2026-11-10"
-      ],
-      "expected": [
-        "Only lecture session on 2026-11-01 shown (1 row).",
-        "Only lab session on 2026-11-08 shown (1 row)."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-23",
-      "req": "3A-REQ-06",
-      "technique": "EP",
-      "title": "Empty history shows calibration message, not broken table",
-      "group": "Attendance history",
-      "preconditions": [
-        "Section CS102 lecture exists but no sessions started.",
-        "Instructor A owns CS102."
-      ],
-      "steps": [
-        "Open History → select CS102 lecture."
-      ],
-      "data": [
-        "section: CS102 lecture (no sessions)"
-      ],
-      "expected": [
-        "Message displayed: 'No attendance sessions yet.' or equivalent.",
-        "No empty table, no error state, no console errors.",
-        "UI remains usable (can switch sections)."
-      ],
-      "team": "3A"
-    },
-    {
-      "id": "3A-TC-24",
-      "req": "3A-REQ-06",
-      "technique": "DT",
-      "title": "History respects ownership: A cannot see B's section history",
-      "group": "Attendance history",
-      "preconditions": [
-        "Instructor A owns CS101 lecture with 2 sessions of history.",
-        "Instructor B owns CS102 lecture with 1 session of history.",
-        "Instructor A is signed in."
-      ],
-      "steps": [
-        "As Instructor A, open History.",
-        "Verify CS101 appears, CS102 does not.",
-        "Attempt to directly query CS102 history via API."
-      ],
-      "data": [
-        "A tries to view B's section"
-      ],
-      "expected": [
-        "CS102 not listed in A's section dropdown.",
-        "Direct API query for CS102 returns empty / 403.",
-        "No history data for B's section visible to A."
-      ],
-      "team": "3A"
-    },
     {
       "id": "TC-01",
       "req": "REQ-01",
       "technique": "EP",
-      "title": "Start attendance for an owned section with an assigned terminal",
-      "group": "Sessions and room modes",
+      "title": "Start attendance mode for an owned section with an assigned terminal",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Instructor A is signed in with email/password.",
-        "Section 101 (LEC) is owned by A.",
-        "Device D1 (AA:BB:CC:DD:EE:01) is assigned to the section and registered to Room 301.",
-        "A schedule exists for today, 08:00–09:00; Room 301 is free."
+        "Instructor is signed in. Section 101 (LEC) has an assigned terminal in Room 301 and today's 08:00–09:00 schedule. Room 301 is free."
       ],
       "steps": [
-        "Tracking → select the course and section 101.",
-        "Leave the mode on Start Scanning and click Start.",
-        "Observe the button label and the room_modes / class_sessions rows."
+        "1. Open Tracking and select Software Testing, section 101 (LEC).",
+        "2. Leave the mode selector on Start Scanning and click Start.",
+        "3. Check the HTTP response, room_modes, class_sessions, and the Tracking screen."
       ],
       "data": [
-        "course_stubcode=101 · course_type=lect · device_id=AA:BB:CC:DD:EE:01"
+        "course_stubcode = 101, course_type = lect, room = 301."
       ],
       "expected": [
-        "HTTP 200 with {ok:true, room:'Room 301', session_id:<uuid>}.",
-        "room_modes has one row: Room 301, attend, 101, lect, that session.",
-        "class_sessions has one row for today's 08:00 slot.",
-        "The screen shows Scanning and a Stop button."
+        "HTTP 200 with ok: true, room 301, and a valid session_id.* One room_modes row (mode attend, section 101, returned session_id).* One class_sessions row for today's 08:00–09:00 schedule.* UI displays Scanning and Stop."
       ],
       "team": "3B"
     },
     {
       "id": "TC-02",
-      "req": "REQ-01 / REQ-08",
+      "req": "REQ-01",
       "technique": "EP",
-      "title": "Reject a start request with a missing or invalid course type",
-      "group": "Sessions and room modes",
+      "title": "Start attendance on a selected section in a multi-section course",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Instructor A is signed in and owns section 101.",
-        "Device D1 is assigned to the section."
+        "A course (Software Testing 2) has multiple sections including 101 (LEC) and 102 (LAB), and section 102 (LAB) is selected."
       ],
       "steps": [
-        "Call room-action start_attendance twice: once without course_type, once with course_type='seminar'.",
-        "Query room_modes and class_sessions for section 101."
+        "1. Open Tracking, choose Software Testing 2, and select section 102 (LAB).",
+        "2. Start Attendance Mode.",
+        "3. Query room_modes and class_sessions for section 102 (LAB) and verify section 101 (LEC) is untouched."
       ],
       "data": [
-        "R1: course_type omitted.",
-        "R2: course_type='seminar'."
+        "course_stubcode = 102, course_type = lab, room = EN101."
       ],
       "expected": [
-        "Both requests return HTTP 400 with course_type is required.",
-        "No room mode or class session is created."
+        "Scanning is displayed.* room_modes and class_sessions contain new entries for section 102 (LAB) only, with no new mode or session for section 101 (LEC)."
       ],
       "team": "3B"
     },
     {
       "id": "TC-03",
-      "req": "REQ-01 / REQ-05",
-      "technique": "DT",
-      "title": "Ownership decision table for starting a mode",
-      "group": "Sessions and room modes",
+      "req": "REQ-02",
+      "technique": "EP + BVA",
+      "title": "Pre-generate Absent rows for active enrollments only, and handle zero enrollments",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Instructor A owns section 101.",
-        "Instructor B owns section 102 and has no role in section 101.",
-        "Instructor C is authenticated but owns no section.",
-        "Device D1 is assigned to section 101; Room 301 is free."
+        "Scenario A: Section 101 (LEC) has active enrollments (25-2567-37 and 25-1768-10, dropped_at NULL) and one dropped enrollment (25-1629-50, dropped_at 2026-12-12 20:17:15+00). Scenario B: Section 102 (LAB) has zero active enrollments."
       ],
       "steps": [
-        "For each account, call start_attendance for section 101 with that account's JWT.",
-        "Check the response and room_modes after each call; close the mode between rows."
+        "1. Start Attendance Mode for section 101 (LEC) and check the roster and attendance rows.",
+        "2. Start Attendance Mode for section 102 (LAB) with zero active enrollments and check the result."
       ],
       "data": [
-        "Owner A → allowed.",
-        "Instructor B (owns 102) → forbidden.",
-        "Instructor C (owns none) → forbidden."
+        "Scenario A: section 101 (LEC) active vs. dropped enrollments. Scenario B: section 102 (LAB), 0 enrollments."
       ],
       "expected": [
-        "A: 200 and a mode row.",
-        "B: 403 forbidden; no mode row.",
-        "C: 403 forbidden; no mode row."
+        "Scenario A generates Absent rows with NULL timestamps only for active enrollments, excluding dropped and never-enrolled students.* Scenario B creates the session with 0 attendance rows and no errors."
       ],
       "team": "3B"
     },
     {
       "id": "TC-04",
-      "req": "REQ-02",
-      "technique": "EP + BVA",
-      "title": "Pre-generate one Absent row per active enrollment",
-      "group": "Sessions and room modes",
+      "req": "REQ-04 / REQ-10",
+      "technique": "EP",
+      "title": "Start registration mode without creating a class session",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Section 101 has 3 active enrollments, 1 dropped enrollment and 1 student who was never enrolled.",
-        "No session exists for today's slot."
+        "Section 102 (LAB) is assigned to Room 302, which is free."
       ],
       "steps": [
-        "Start attendance for section 101.",
-        "Query attendance for the returned session_id.",
-        "Repeat in a section with 0 active enrollments."
+        "1. Open Tracking, select section 102 (LAB), pick Start Registration, and click Start.",
+        "2. Query room_modes for room 302 and confirm no class session is created."
       ],
       "data": [
-        "A: 3 active, 1 dropped.",
-        "B: 0 enrollments (boundary minimum)."
+        "room = 302, mode = enroll, course_stubcode = 102, course_type = lab."
       ],
       "expected": [
-        "A: exactly 3 attendance rows, all status absent, timestamp null.",
-        "The dropped and never-enrolled students have no row.",
-        "B: 200, session created, 0 attendance rows."
+        "Dashboard displays Registration Mode with a Stop button.* room_modes has one row for Room 302 with mode enroll, course_stubcode 102, course_type lab, and session_id NULL.* No class session is created."
       ],
       "team": "3B"
     },
     {
       "id": "TC-05",
-      "req": "REQ-03",
+      "req": "REQ-04 / REQ-06",
       "technique": "DT",
-      "title": "Reopen today's closed session and preserve recorded attendance",
-      "group": "Sessions and room modes",
+      "title": "Reject starting attendance when the room is busy in registration mode",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Today's 08:00 session S1 was started, one student was marked Present, then the session was closed."
+        "Room EN301 is currently occupied by Registration Mode (enroll) for section 102 (LAB)."
       ],
       "steps": [
-        "Start attendance again for the same section and slot.",
-        "Compare the returned session_id and the attendance rows.",
-        "Inspect class_sessions.closed_at."
+        "1. Select section 103 (LEC) on Tracking and attempt to start Attendance Mode in Room EN301.",
+        "2. Inspect the HTTP response, room_modes, class_sessions, and attendance."
       ],
       "data": [
-        "Same section 101, same schedule slot, same date."
+        "Occupied room = EN301 (mode enroll, course_stubcode 102, course_type lab); attempted section = 103 (LEC)."
       ],
       "expected": [
-        "The same session_id S1 is returned; closed_at is null.",
-        "The Present row is unchanged; no duplicate attendance rows are created.",
-        "The room mode points to S1."
+        "HTTP 409 with error \"room busy\".* Existing Registration Mode remains active.* No class_sessions or attendance rows are created for section 103 (LEC)."
       ],
       "team": "3B"
     },
     {
       "id": "TC-06",
-      "req": "REQ-03 / REQ-06",
+      "req": "REQ-06",
       "technique": "DT",
-      "title": "Starting twice in the same room is idempotent",
-      "group": "Sessions and room modes",
+      "title": "Reject starting attendance when the room is busy in another section's attendance mode",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Section 101 is already in attend mode in Room 301 for session S1."
+        "Room EN301 is currently occupied by Attendance Mode (attend) for section 102 (LAB) with open session d6ee52c2-61f2-4065-8e09-38ed21bf93e4."
       ],
       "steps": [
-        "Click Start again for section 101 from the same device.",
-        "Query class_sessions, attendance and room_modes."
+        "1. Select section 103 (LEC) on Tracking and attempt to start Attendance Mode in Room EN301.",
+        "2. Inspect the HTTP response, room_modes, class_sessions, and attendance."
       ],
       "data": [
-        "Same section, same room, same open session."
+        "Occupied room = EN301 (mode attend, course_stubcode 102, course_type lab); attempted section = 103 (LEC)."
       ],
       "expected": [
-        "HTTP 200 with the same session_id S1.",
-        "Exactly one class_session, one attendance row per enrollment and one room_modes row.",
-        "No duplicate rows or 409 error."
+        "HTTP 409 with error \"room busy\".* Room EN301 stays on section 102 (LAB).* No new session is created for section 103 (LEC)."
       ],
       "team": "3B"
     },
     {
       "id": "TC-07",
-      "req": "REQ-04",
-      "technique": "EP",
-      "title": "Start registration opens enroll mode without a session",
-      "group": "Sessions and room modes",
+      "req": "REQ-07",
+      "technique": "State transition",
+      "title": "Reject opening registration for the same section in a second room",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Instructor A owns section 102; device D2 is assigned and registered to Room 302.",
-        "Room 302 is free."
+        "Section 101 (LEC) already has an active Registration Mode (enroll) in Room EN301."
       ],
       "steps": [
-        "Tracking → select section 102 → choose Start Registration → Start.",
-        "Query room_modes and class_sessions."
+        "1. Send start_enrollment for course_stubcode 101, course_type lect using device_id 02:4A:10:8C:01:15 (Room EN302).",
+        "2. Inspect the HTTP response and query room_modes for section 101 (LEC)."
       ],
       "data": [
-        "course_stubcode=102 · course_type=lab · device_id=AA:BB:CC:DD:EE:02"
+        "action = start_enrollment, course_stubcode = 101, course_type = lect, device_id = 02:4A:10:8C:01:15."
       ],
       "expected": [
-        "HTTP 200 {ok:true, room:'Room 302', session_id:null}.",
-        "room_modes: Room 302, enroll, 102, lab, null.",
-        "No class_session or attendance row is created; the screen shows Registration Mode."
+        "HTTP 409 Conflict with error \"this section already has an open mode\".* Only one room_modes row exists for section 101 (LEC) in EN301."
       ],
       "team": "3B"
     },
     {
       "id": "TC-08",
-      "req": "REQ-04 / REQ-06",
-      "technique": "DT",
-      "title": "A room already in enroll mode rejects an attendance start",
-      "group": "Sessions and room modes",
+      "req": "REQ-08 / REQ-10",
+      "technique": "EP",
+      "title": "Reject unsupported action and unassigned terminal start requests",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Room 301 is in enroll mode for section 102.",
-        "Section 101 is owned by A and has a schedule today.",
-        "Start attendance for 101 using device D1 in Room 301."
+        "Instructor is signed in; a course with no assigned terminal is available on Tracking."
       ],
       "steps": [
-        "Call start_attendance for section 101.",
-        "Query room_modes, class_sessions and attendance."
+        "1. POST room-action with action set to pause_session and check the status and body.",
+        "2. Select a course without an assigned terminal and click Start on Tracking.",
+        "3. POST room-action with unregistered device ID AA:BB:CC:DD:EE:99."
       ],
       "data": [
-        "Room 301 occupied by mode (enroll, 102)."
+        "action = pause_session; unregistered device_id = AA:BB:CC:DD:EE:99."
       ],
       "expected": [
-        "HTTP 409 room busy.",
-        "No room_modes change.",
-        "No class_session or Absent rows are left behind for 101."
+        "pause_session returns HTTP 400 with \"error\":\"unknown action\".* UI blocks Start with \"This course has no terminal assigned yet.\" without calling room-action.* Unknown device returns HTTP 409 with \"error\":\"terminal is not assigned to a room\"."
       ],
       "team": "3B"
     },
     {
       "id": "TC-09",
-      "req": "REQ-06",
-      "technique": "DT",
-      "title": "A room in another section's attendance mode rejects the start",
-      "group": "Sessions and room modes",
+      "req": "REQ-09",
+      "technique": "EP",
+      "title": "Stop attendance mode and registration mode cleanly without deleting attendance rows",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Room 301 is in attend mode for section 102 / session S2.",
-        "Section 101 is owned by A and has a schedule today."
+        "Scenario A: Section 101 (LEC) has an active attendance session (1139d5dd-4203-43d2-bab1-247860e394bb) in Room 301 with one Present row and one Absent row. Scenario B: Section 102 (LAB) has an active Registration Mode in Room 302."
       ],
       "steps": [
-        "Start attendance for section 101 from device D1.",
-        "Query room_modes and class_sessions."
+        "1. Click Stop on Tracking for the active attendance session and inspect class_sessions, attendance, and room_modes.",
+        "2. Click Stop on Tracking for the active Registration Mode in Room 302 and inspect room_modes and the UI."
       ],
       "data": [
-        "Room 301 occupied by mode (attend, 102, S2)."
+        "session_id = 1139d5dd-4203-43d2-bab1-247860e394bb (Room 301); Registration Mode in Room 302."
       ],
       "expected": [
-        "HTTP 409 room busy; Room 301 still points to S2.",
-        "No second mode row for Room 301.",
-        "Section 101 has no new session (see DEF-02)."
+        "Stopping attendance sets closed_at, deletes the Room 301 row in room_modes, and retains both attendance rows.* Stopping registration deletes the Room 302 row in room_modes without creating or closing a session and restores the Start button and mode selector."
       ],
       "team": "3B"
     },
     {
       "id": "TC-10",
-      "req": "REQ-07",
-      "technique": "DT",
-      "title": "The same section cannot open enrollment in two rooms",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Section 101 is in enroll mode in Room 301.",
-        "Device D2 is in Room 302; Room 302 is free."
-      ],
-      "steps": [
-        "Start registration for section 101 from Room 302.",
-        "Query room_modes for section 101."
-      ],
-      "data": [
-        "Mode exists: enroll, 101, Room 301."
-      ],
-      "expected": [
-        "HTTP 409 this section already has an open mode.",
-        "Exactly one mode row remains (Room 301)."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-11",
-      "req": "REQ-07",
-      "technique": "DT",
-      "title": "The same section cannot attend in two rooms",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Section 101 is in attend mode for session S1 in Room 301.",
-        "Device D2 is in Room 302; Room 302 is free."
-      ],
-      "steps": [
-        "Start attendance for section 101 from Room 302.",
-        "Query room_modes for section 101.",
-        "Reload the Tracking screen for section 101."
-      ],
-      "data": [
-        "Mode exists: attend, 101, S1, Room 301."
-      ],
-      "expected": [
-        "HTTP 409 this section already has an open mode.",
-        "Exactly one mode row remains (Room 301).",
-        "The dashboard still resolves S1 and shows Scanning."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-12",
-      "req": "REQ-08",
-      "technique": "EP",
-      "title": "A section without a schedule cannot start attendance",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Section 103 is owned by A and has a terminal, but no stubcode_schedules row."
-      ],
-      "steps": [
-        "Start attendance for section 103.",
-        "Query room_modes and class_sessions."
-      ],
-      "data": [
-        "course_stubcode=103 · course_type=lect"
-      ],
-      "expected": [
-        "HTTP 409 this section has no schedule to attend.",
-        "No mode and no session are created."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-13",
-      "req": "REQ-08",
-      "technique": "EP",
-      "title": "Unknown room-action is rejected",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Instructor A is signed in."
-      ],
-      "steps": [
-        "POST room-action with action='pause_session'.",
-        "Check the response."
-      ],
-      "data": [
-        "action=pause_session"
-      ],
-      "expected": [
-        "HTTP 400 unknown action.",
-        "No database writes."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-14",
-      "req": "REQ-09",
-      "technique": "EP",
-      "title": "Closing an attendance session closes it and removes the mode",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Section 101 has an open attend session S1 in Room 301; one student is Present."
-      ],
-      "steps": [
-        "Click Stop on the Tracking screen (or call close_session with S1).",
-        "Query class_sessions, room_modes and attendance."
-      ],
-      "data": [
-        "session_id=S1"
-      ],
-      "expected": [
-        "class_sessions.closed_at is set; room_modes has no row for Room 301.",
-        "The Present attendance row is retained.",
-        "The screen returns to Start."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-15",
-      "req": "REQ-09",
-      "technique": "EP",
-      "title": "Closing registration removes the mode only",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Room 301 is in enroll mode for section 102; no session exists."
-      ],
-      "steps": [
-        "Click Stop (or call close_session with room='Room 301' and session_id=null).",
-        "Query room_modes and class_sessions."
-      ],
-      "data": [
-        "room='Room 301' · session_id=null"
-      ],
-      "expected": [
-        "HTTP 200; the Room 301 mode row is deleted.",
-        "No class_session is created or closed.",
-        "The screen returns to Start."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-16",
-      "req": "REQ-05 / REQ-09",
-      "technique": "EP",
-      "title": "A non-owner cannot close someone else's session",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Session S1 belongs to section 101, owned by A; instructor C is signed in."
-      ],
-      "steps": [
-        "Call close_session with S1 using C's JWT.",
-        "Query class_sessions and room_modes."
-      ],
-      "data": [
-        "session_id=S1 · caller=C"
-      ],
-      "expected": [
-        "HTTP 403 forbidden.",
-        "S1 remains open and the room mode remains."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-17",
-      "req": "REQ-01 / REQ-08",
-      "technique": "EP",
-      "title": "A course with no terminal cannot start a mode",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Course CATS-101 has no deviceMac assigned.",
-        "The section is selected on the Tracking screen."
-      ],
-      "steps": [
-        "Click Start.",
-        "Observe the inline message and the network log.",
-        "Call room-action directly with an unknown device_id."
-      ],
-      "data": [
-        "UI: course.deviceMac = null.",
-        "API: device_id=AA:BB:CC:DD:EE:99 (not registered)."
-      ],
-      "expected": [
-        "UI: inline This course has no terminal assigned yet.; no Edge Function call.",
-        "API: HTTP 409 terminal is not assigned to a room; no mode."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-18",
-      "req": "REQ-10",
-      "technique": "EP",
-      "title": "The screen reflects the active mode and Stop clears it",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Section 101 is ready with a device and schedule."
-      ],
-      "steps": [
-        "Start attendance and read the label next to the button.",
-        "Click Stop and read the controls.",
-        "Start registration and read the label; click Stop."
-      ],
-      "data": [
-        "Attendance then registration on the same section."
-      ],
-      "expected": [
-        "Attendance: label Scanning, button Stop.",
-        "After Stop: mode gone, button Start, mode select returns.",
-        "Registration: label Registration Mode; after Stop the mode row is gone."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-19",
-      "req": "REQ-01",
-      "technique": "EP",
-      "title": "The selected section, not the first section, is used",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "One course has two sections: 101 (LEC) and 102 (LAB). Both have devices and schedules; only 102 is selected."
-      ],
-      "steps": [
-        "Tracking → select the course, then explicitly choose section 102.",
-        "Start attendance.",
-        "Query room_modes and class_sessions by section."
-      ],
-      "data": [
-        "Selected section: 102 / lab."
-      ],
-      "expected": [
-        "The mode and session are created for 102/lab only.",
-        "Section 101/lect has no new mode or session."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-20",
-      "req": "REQ-01 / REQ-23",
-      "technique": "BVA + DT",
-      "title": "A two-slot day uses the slot nearest the current time",
-      "group": "Sessions and room modes",
-      "preconditions": [
-        "Section 101 has two schedules today: 08:00–09:00 and 13:00–14:00, each with late_after_minutes=15.",
-        "The test clock reads 12:55; Room 301 is free."
-      ],
-      "steps": [
-        "Start attendance at 12:55.",
-        "Inspect which stubcode_schedule_id the session uses.",
-        "Tap a student at 13:05 and read the stamped status."
-      ],
-      "data": [
-        "Now=12:55 · slots 08:00 and 13:00."
-      ],
-      "expected": [
-        "The session uses the 13:00 slot.",
-        "The 13:05 tap is Present (delay 5 ≤ 15)."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-21",
-      "req": "REQ-11",
-      "technique": "EP",
-      "title": "The roster lists active enrollments and defaults them to Absent",
-      "group": "Live attendance",
-      "preconditions": [
-        "Section 101 has 3 active enrollments and 1 dropped enrollment.",
-        "No session is open."
-      ],
-      "steps": [
-        "Tracking → select section 101.",
-        "Read the roster table."
-      ],
-      "data": [
-        "3 active students; 1 dropped."
-      ],
-      "expected": [
-        "Exactly the 3 active students are listed, each with status Absent.",
-        "The dropped student is not listed."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-22",
-      "req": "REQ-11",
-      "technique": "EP + BVA",
-      "title": "An empty section shows the calibration message, not a broken table",
-      "group": "Live attendance",
-      "preconditions": [
-        "Section 102 has 0 active enrollments."
-      ],
-      "steps": [
-        "Open Tracking for section 102 with no session.",
-        "Start attendance for section 102 and reopen Tracking."
-      ],
-      "data": [
-        "A: no session, 0 enrolled.",
-        "B: open session, 0 enrolled."
-      ],
-      "expected": [
-        "A: message No students enrolled in this stubcode yet. with the Start Registration hint.",
-        "B: an empty roster table, no crash and no undefined rows."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-23",
       "req": "REQ-12",
       "technique": "EP",
       "title": "A Present tap updates the row without a refresh",
       "group": "Live attendance",
       "preconditions": [
-        "Session S1 is open; student 25-1809-52 is Absent in the roster; late_after_minutes=15.",
-        "The Tracking screen is open on a second monitor."
+        "Session S1 is open; student 25-1809-52 is Absent in the roster; late_after_minutes = 15. The Tracking screen is open on a second monitor."
       ],
       "steps": [
-        "Tap the student's card at 08:05 (schedule start 08:00).",
-        "Watch the roster without reloading."
+        "1. Tap the student's card at 08:05 (schedule start 08:00).",
+        "2. Watch the roster without reloading."
       ],
       "data": [
-        "Tap at 08:05 · delay 5 min."
+        "Tap at 08:05; delay 5 min."
       ],
       "expected": [
-        "The row changes from Absent to Present within one realtime round trip.",
-        "The page is not reloaded; other rows are unchanged."
+        "The row changes from Absent to Present within one realtime round trip.* The page is not reloaded; other rows are unchanged."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-24",
+      "id": "TC-11",
       "req": "REQ-12 / REQ-23",
       "technique": "EP",
       "title": "A Late tap updates the row without a refresh",
       "group": "Live attendance",
       "preconditions": [
-        "Session S1 is open; student 25-1809-53 is Absent; late_after_minutes=15."
+        "Session S1 is open; student 25-1809-53 is Absent; late_after_minutes = 15."
       ],
       "steps": [
-        "Tap the student's card at 08:20.",
-        "Watch the roster without reloading."
+        "1. Tap the student's card at 08:20.",
+        "2. Watch the roster without reloading."
       ],
       "data": [
-        "Tap at 08:20 · delay 20 min."
+        "Tap at 08:20; delay 20 min."
       ],
       "expected": [
-        "The row changes to Late.",
-        "The attendance timestamp is the tap time."
+        "The row changes to Late.* The attendance timestamp is the tap time."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-25",
+      "id": "TC-12",
       "req": "REQ-13",
       "technique": "DT",
       "title": "A second tap does not change a recorded status",
@@ -1208,498 +251,388 @@
         "Student 25-1809-52 is already Present at 08:05 in session S1."
       ],
       "steps": [
-        "Tap the same card again at 08:10.",
-        "Read the response and the row.",
-        "Query the attendance row's status and timestamp."
+        "1. Tap the same card again at 08:10.",
+        "2. Read the response and the row.",
+        "3. Query the attendance row's status and timestamp."
       ],
       "data": [
-        "First tap: 08:05 Present · second tap: 08:10."
+        "First tap: 08:05 Present; second tap: 08:10."
       ],
       "expected": [
-        "Response {result:'duplicate', attendance_status:'present'}.",
-        "The row stays Present; timestamp remains 08:05.",
-        "No second realtime update and no new attendance row."
+        "Response {result: 'duplicate', attendance_status: 'present'}.* The row stays Present; timestamp remains 08:05.* No second realtime update and no new attendance row."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-26",
+      "id": "TC-13",
       "req": "REQ-14",
       "technique": "EP",
       "title": "Switching sections clears stale session and roster state",
       "group": "Live attendance",
       "preconditions": [
-        "Section 101 has an open session and a roster with one Present and one Late student.",
-        "Section 102 has a different open session and roster."
+        "Section 101 has an open session and a roster with one Present and one Late student. Section 102 has a different open session and roster."
       ],
       "steps": [
-        "Open Tracking for 101 and note the rows.",
-        "Switch the section filter to 102.",
-        "Observe the table before and after the new fetch.",
-        "Switch back to 101."
+        "1. Open Tracking for 101 and note the rows.",
+        "2. Switch the section filter to 102.",
+        "3. Observe the table before and after the new fetch.",
+        "4. Switch back to 101."
       ],
       "data": [
-        "101 → 102 → 101."
+        "101 -> 102 -> 101."
       ],
       "expected": [
-        "On switch, 101's names/statuses disappear immediately; no stale row is shown.",
-        "102's session and roster load.",
-        "Switching back re-fetches 101; its recorded statuses persist."
+        "On switch, 101's names/statuses disappear immediately; no stale row is shown.* 102's session and roster load.* Switching back re-fetches 101; its recorded statuses persist."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-27",
-      "req": "REQ-15",
-      "technique": "EP",
-      "title": "Closed-session activity counts match the roster",
-      "group": "Live attendance",
-      "preconditions": [
-        "Closed session S1: 10 enrolled; 6 Present, 2 Late, 2 Absent."
-      ],
-      "steps": [
-        "Open the Activity screen for section 101.",
-        "Read the row for S1."
-      ],
-      "data": [
-        "enrolled=10 · present=6 · late=2."
-      ],
-      "expected": [
-        "The row shows Present 6, Late 2, Absent 2.",
-        "The date matches S1's session_date."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-28",
+      "id": "TC-14",
       "req": "REQ-15",
       "technique": "BVA",
       "title": "Absent count clamps at zero",
       "group": "Live attendance",
       "preconditions": [
-        "A: closed session with 10 enrolled and 10 Present, 0 Late.",
-        "B: closed session with 0 enrolled."
+        "A: closed session with 10 enrolled and 10 Present, 0 Late. B: closed session with 0 enrolled."
       ],
       "steps": [
-        "Open Activity for each session.",
-        "Read the Absent value."
+        "1. Open Activity for each session.",
+        "2. Read the Absent value."
       ],
       "data": [
-        "A: present=10, late=0, enrolled=10.",
-        "B: present=0, late=0, enrolled=0."
+        "A: present=10, late=0, enrolled=",
+        "1",
+        "0. B: present=0, late=0, enrolled=0."
       ],
       "expected": [
-        "A: Absent 0, never −0 or a negative number.",
-        "B: Present 0, Late 0, Absent 0."
+        "A: Absent 0, never -0 or a negative number.* B: Present 0, Late 0, Absent 0."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-29",
+      "id": "TC-15",
       "req": "REQ-16",
       "technique": "EP",
       "title": "An excused attendance row maps to a defined UI state",
       "group": "Live attendance",
       "preconditions": [
-        "Session S1 is open; one attendance row is set to excused in the test database (test-only SQL).",
-        "The Tracking screen is open."
+        "Session S1 is open; one attendance row is set to excused in the test database (test-only SQL). The Tracking screen is open."
       ],
       "steps": [
-        "Trigger the realtime event (or reload the roster).",
-        "Read the student's status cell."
+        "1. Trigger the realtime event (or reload the roster).",
+        "2. Read the student's status cell."
       ],
       "data": [
         "status=excused"
       ],
       "expected": [
-        "The cell shows a defined state (Excused or Absent).",
-        "No blank, undefined or literal '-----' status."
+        "The cell shows a defined state (Excused or Absent).* No blank, undefined, or literal '-----' status."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-30",
-      "req": "REQ-17",
-      "technique": "EP",
-      "title": "Malformed tap JSON is rejected",
-      "group": "Tap function",
-      "preconditions": [
-        "The ingest-tap function is deployed with DEVICE_PSK set."
-      ],
-      "steps": [
-        "POST a body containing only '{'.",
-        "POST an empty body.",
-        "Query attendance and scan_logs."
-      ],
-      "data": [
-        "A: body '{'.",
-        "B: body ''."
-      ],
-      "expected": [
-        "Both return HTTP 400 invalid json.",
-        "No attendance change; one rejected scan_log per request (REQ-19)."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-31",
+      "id": "TC-16",
       "req": "REQ-17",
       "technique": "BVA",
       "title": "Server accepts ±30 s of clock skew and rejects ±31 s",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
         "A valid card and device signature can be generated for each timestamp."
       ],
       "steps": [
-        "Send taps with timestamps now−31, now−30, now+30 and now+31 seconds.",
-        "Record the HTTP status for each.",
-        "Recompute the HMAC for each timestamp so the signature is valid."
+        "1. Send taps with timestamps now-31, now-30, now+30, and now+31 seconds.",
+        "2. Record the HTTP status for each.",
+        "3. Recompute the HMAC for each timestamp so the signature is valid."
       ],
       "data": [
-        "−31 s → reject.",
-        "−30 s → accept.",
-        "+30 s → accept.",
-        "+31 s → reject."
+        "-31 s -> reject; -30 s -> accept; +30 s -> accept; +31 s -> reject."
       ],
       "expected": [
-        "−31 and +31 return HTTP 401 clock skew too large.",
-        "−30 and +30 are processed (200 with a result)."
+        "-31 and +31 return HTTP 401 clock skew too large.* -30 and +30 are processed (200 with a result)."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-32",
+      "id": "TC-17",
       "req": "REQ-17",
       "technique": "DT",
       "title": "Signature validation accepts only a correct HMAC",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Valid payload for a registered device and known card.",
-        "The PSK is known to the tester (test environment only)."
+        "Valid payload for a registered device and known card. The PSK is known to the tester (test environment only)."
       ],
       "steps": [
-        "Send four variants: correct hex signature, wrong signature, missing signature, signature valid for a different UID.",
-        "Record status and response."
+        "1. Send four variants: correct hex signature, wrong signature, missing signature, signature valid for a different UID.",
+        "2. Record status and response."
       ],
       "data": [
-        "S1 correct lowercase hex.",
-        "S2 wrong value.",
-        "S3 field omitted.",
-        "S4 UID altered after signing."
+        "S1: correct lowercase hex; S2: wrong value; S3: field omitted; S4: UID altered after signing."
       ],
       "expected": [
-        "S1: accepted.",
-        "S2: 401 invalid signature.",
-        "S3: 401 invalid signature.",
-        "S4: 401 invalid signature; no attendance change."
+        "S1: accepted.* S2: 401 invalid signature.* S3: 401 invalid signature.* S4: 401 invalid signature; no attendance change."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-33",
+      "id": "TC-18",
       "req": "REQ-18",
       "technique": "DT",
       "title": "The room is derived from the registered device",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Device AA:BB:CC:DD:EE:01 is registered to Room 301; Room 301 is in attend mode.",
-        "Room 302 is in a different mode."
+        "Device AA:BB:CC:DD:EE:01 is registered to Room 301; Room 301 is in attend mode. Room 302 is in a different mode."
       ],
       "steps": [
-        "Send a valid tap from the registered MAC.",
-        "Send a valid tap from an unregistered MAC.",
-        "Send a valid tap from a device whose room is null."
+        "1. Send a valid tap from the registered MAC.",
+        "2. Send a valid tap from an unregistered MAC.",
+        "3. Send a valid tap from a device whose room is null."
       ],
       "data": [
-        "D1 registered, room 301.",
-        "D2 unknown MAC.",
-        "D3 registered, room null."
+        "D1: registered, Room 301; D2: unknown MAC; D3: registered, room null."
       ],
       "expected": [
-        "D1: tap is resolved against Room 301; body room is ignored.",
-        "D2: 403 unregistered device; scan log room 'unknown', result rejected.",
-        "D3: 403; no attendance."
+        "D1: tap is resolved against Room 301; body room is ignored.* D2: 403 unregistered device; scan log room 'unknown', result rejected.* D3: 403; no attendance."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-34",
-      "req": "REQ-19",
-      "technique": "DT",
-      "title": "Each tap outcome writes exactly one scan log row",
-      "group": "Tap function",
-      "preconditions": [
-        "A test room/device with controllable modes and cards.",
-        "A query on scan_logs ordered by scanned_at."
-      ],
-      "steps": [
-        "Produce one of each outcome: ok, duplicate, unknown_card, not_enrolled, no_active_mode, rejected (bad signature).",
-        "Count and inspect the scan_logs rows."
-      ],
-      "data": [
-        "6 outcomes.",
-        "Fields: room, nfc_uid, mode, result, student_id, course_stubcode, session_id."
-      ],
-      "expected": [
-        "Exactly one row per outcome; result and context match.",
-        "Auth-rejected request also has a row (REQ-19)."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-35",
+      "id": "TC-19",
       "req": "REQ-20",
       "technique": "DT",
       "title": "A tap with no active room mode is ignored but logged",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Room 301 has no room_modes row.",
-        "A valid device tap is sent."
+        "Room 301 has no room_modes row. A valid device tap is sent."
       ],
       "steps": [
-        "Send a valid tap.",
-        "Read the response and scan_logs."
+        "1. Send a valid tap.",
+        "2. Read the response and scan_logs."
       ],
       "data": [
-        "room=301 · mode=none."
+        "room=301, mode=none."
       ],
       "expected": [
-        "HTTP 200 {result:'no_active_mode'}.",
-        "scan_logs: room 301, result no_active_mode, mode null.",
-        "No attendance row is created or changed."
+        "HTTP 200 {result: 'no_active_mode'}.* scan_logs: room 301, result no_active_mode, mode null.* No attendance row is created or changed."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-36",
+      "id": "TC-20",
       "req": "REQ-21",
       "technique": "EP",
       "title": "Enrolling an unknown card with student_info creates Student + Card + Enrollment",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Room 301 is in enroll mode for section 101.",
-        "Card UID A1B2C3D4 is not in student_cards.",
-        "The payload carries school_id 25-1809-52, first_name Sherwin Sid, last_name Sañol."
+        "Room 301 is in enroll mode for section 101. Card UID A1B2C3D4 is not in student_cards. The payload carries school_id 25-1809-52, first_name Sherwin Sid, last_name Sañol."
       ],
       "steps": [
-        "Send the enrollment tap.",
-        "Query students, student_cards and enrollments."
+        "1. Send the enrollment tap.",
+        "2. Query students, student_cards, and enrollments."
       ],
       "data": [
-        "nfc_uid=A1B2C3D4 · school_id=25-1809-52."
+        "nfc_uid=A1B2C3D4, school_id=25-1809-52."
       ],
       "expected": [
-        "Response {result:'ok', enrolled:true, created:true}.",
-        "One students row, one active student_cards row, one active enrollments row for 101/lect.",
-        "scan_logs: result ok, mode enroll, student 25-1809-52."
+        "Response {result:'ok', enrolled:true, created:true}.* One students row, one active student_cards row, one active enrollments row for 101/lect.* scan_logs: result ok, mode enroll, student 25-1809-52."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-37",
+      "id": "TC-21",
       "req": "REQ-21",
       "technique": "DT",
       "title": "A card already actively enrolled is a duplicate",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Card A1B2C3D4 belongs to student 25-1809-52, who is actively enrolled in 101.",
-        "Room 301 is in enroll mode for 101."
+        "Card A1B2C3D4 belongs to student 25-1809-52, who is actively enrolled in 101. Room 301 is in enroll mode for 101."
       ],
       "steps": [
-        "Tap the card again.",
-        "Count students, cards and enrollments before and after."
+        "1. Tap the card again.",
+        "2. Count students, cards, and enrollments before and after."
       ],
       "data": [
         "Same card, active enrollment."
       ],
       "expected": [
-        "Response {result:'duplicate'}.",
-        "No new student, card or enrollment row.",
-        "scan_logs: result duplicate with student and section context."
+        "Response {result: 'duplicate'}.* No new student, card, or enrollment row.* scan_logs: result duplicate with student and section context."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-38",
-      "req": "REQ-21",
+      "id": "TC-22",
+      "req": "REQ-13",
       "technique": "DT",
-      "title": "A dropped enrollment is reactivated, not duplicated",
-      "group": "Tap function",
+      "title": "Attendance mode duplicate tap returns duplicate without changing status",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Student 25-1809-53 has an enrollment in 101 with dropped_at set.",
-        "The card is active and room 301 is in enroll mode for 101."
+        "Room 301 is in attend mode for section 101. Student 25-1809-52 is enrolled with active card; already Present/Late in the roster."
       ],
       "steps": [
-        "Tap the card.",
-        "Query the enrollment row."
+        "1. Tap the same card again a few minutes later.",
+        "2. Read the response and the attendance row."
       ],
       "data": [
-        "dropped_at not null · active card."
+        "Second tap on an already-recorded card in attend mode."
       ],
       "expected": [
-        "Response {result:'ok', enrolled:true}.",
-        "The existing enrollment is reused: dropped_at null, enrolled_at updated.",
-        "No second enrollment row (unique course_stubcode + student_id)."
+        "Response {result:'duplicate', attendance_status:<present|late>}. * The recorded status and timestamp are unchanged. * No new attendance row is created; one scan_logs duplicate row is written."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-39",
-      "req": "REQ-22",
-      "technique": "EP",
-      "title": "An unknown card without student_info cannot enroll",
-      "group": "Tap function",
-      "preconditions": [
-        "Room 301 is in enroll mode for 101.",
-        "UID DEADBEEF is not in student_cards and the payload has no student_info."
-      ],
-      "steps": [
-        "Send the tap.",
-        "Query students, cards, enrollments and scan_logs."
-      ],
-      "data": [
-        "nfc_uid=DEADBEEF · student_info omitted."
-      ],
-      "expected": [
-        "Response {result:'unknown_card'}.",
-        "No student, card or enrollment is created.",
-        "scan_logs: result unknown_card, mode enroll."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-40",
-      "req": "REQ-21",
-      "technique": "EP",
-      "title": "A failed card insert must not silently enroll the student",
-      "group": "Tap function",
-      "preconditions": [
-        "student_cards has a revoked row with UID A1B2C3D4 for student A (unique on nfc_uid). Room 301 is in enroll mode for 101.",
-        "The payload uses UID A1B2C3D4 with student_info for student B."
-      ],
-      "steps": [
-        "Send the enrollment tap.",
-        "Query students B, student_cards and enrollments for B."
-      ],
-      "data": [
-        "revoked card UID=A1B2C3D4 · student_info=student B."
-      ],
-      "expected": [
-        "The request is rejected (unknown_card or a conflict error).",
-        "No enrollment is created for B; the revoked card stays with A.",
-        "No response claims created:true."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-41",
+      "id": "TC-23",
       "req": "REQ-22",
       "technique": "DT",
       "title": "Attendance taps distinguish unknown cards from unenrolled students",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Room 301 is in attend mode for 101.",
-        "UID 11111111 is unknown; UID 22222222 belongs to a student not enrolled (or dropped); UID 33333333 belongs to an active enrollment."
+        "Room 301 is in attend mode for 101. UID 11111111 is unknown; UID 22222222 belongs to a student not enrolled (or dropped); UID 33333333 belongs to an active enrollment."
       ],
       "steps": [
-        "Tap each card in turn.",
-        "Read the result and attendance rows."
+        "1. Tap each card in turn.",
+        "2. Read the result and attendance rows."
       ],
       "data": [
-        "U1 unknown.",
-        "U2 known, no active enrollment.",
-        "U3 known, active enrollment."
+        "U1: unknown; U2: known, no active enrollment; U3: known, active enrollment."
       ],
       "expected": [
-        "U1: unknown_card.",
-        "U2: not_enrolled.",
-        "U3: ok with attendance_status present/late.",
-        "Only U3 writes an attendance row."
+        "U1: unknown_card.* U2: not_enrolled.* U3: ok with attendance status present/late.* Only U3 writes an attendance row."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-42",
+      "id": "TC-24",
       "req": "REQ-23",
       "technique": "BVA",
       "title": "Present/Late boundary at schedule start + late_after_minutes",
-      "group": "Tap function",
+      "group": "Tap server function (simulated taps)",
       "preconditions": [
-        "Schedule 08:00–09:00, late_after_minutes=15, absent_after_minutes=30.",
-        "Room 301 is in attend mode; students S1–S5 are enrolled and Absent."
+        "Schedule 08:00–09:00, late_after_minutes = 15, absent_after_minutes = 30. Room 301 is in attend mode; students S1–S5 are enrolled and Absent."
       ],
       "steps": [
-        "Tap S1 at 07:59, S2 at 08:00, S3 at 08:15, S4 at 08:16, S5 at 08:30.",
-        "Read each attendance status."
+        "1. Tap S1 at 07:59, S2 at 08:00, S3 at 08:15, S4 at 08:16, S5 at 08:30.",
+        "2. Read each attendance status."
       ],
       "data": [
-        "07:59 → delay −1.",
-        "08:00 → 0.",
-        "08:15 → 15.",
-        "08:16 → 16.",
-        "08:30 → 30."
+        "07:59 (delay -1), 08:00 (delay 0), 08:15 (delay 15), 08:16 (delay 16), 08:30 (delay 30)."
       ],
       "expected": [
-        "S1 Present (before start).",
-        "S2 Present.",
-        "S3 Present (boundary 15 ≤ 15).",
-        "S4 Late (16 > 15).",
-        "S5 Late (still Late, not Absent)."
+        "S1: Present (before start).* S2: Present.* S3: Present (boundary 15 <= 15).* S4: Late (16 > 15).* S5: Late (still Late, not Absent)."
       ],
       "team": "3B"
     },
     {
-      "id": "TC-43",
-      "req": "REQ-23",
-      "technique": "BVA",
-      "title": "The minimum late_after_minutes=1 behaves at its boundary",
-      "group": "Tap function",
-      "preconditions": [
-        "A test schedule at 08:00 with late_after_minutes=1 (the database minimum >0).",
-        "Room 301 is in attend mode; two students are Absent."
-      ],
-      "steps": [
-        "Tap student A at 08:01 and student B at 08:02.",
-        "Read both statuses."
-      ],
-      "data": [
-        "08:01 → delay 1.",
-        "08:02 → delay 2."
-      ],
-      "expected": [
-        "A Present (1 ≤ 1).",
-        "B Late (2 > 1)."
-      ],
-      "team": "3B"
-    },
-    {
-      "id": "TC-44",
-      "req": "REQ-24",
+      "id": "TC-25",
+      "req": "REQ-03",
       "technique": "EP",
-      "title": "UID formatting variants resolve to the same card",
-      "group": "Tap function",
+      "title": "Reopen today’s closed session and preserve recorded attendance",
+      "group": "Sessions & room modes",
       "preconditions": [
-        "Card UID is stored canonically as A1B2C3D4; the student is enrolled and the room is in attend mode."
+        "Section 99801 has today’s attendance session, one student already stamped Present, and the session has been closed."
       ],
       "steps": [
-        "Send the UID as a1:b2:c3:d4, a1-b2-c3-d4, A1 B2 C3 D4 and ::::.",
-        "Read the result for each."
+        "Call start_attendance again for the same section and slot.",
+        "Query class_sessions and attendance."
       ],
       "data": [
-        "V1 a1:b2:c3:d4",
-        "V2 a1-b2-c3-d4",
-        "V3 A1 B2 C3 D4",
-        "V4 ::::"
+        "Same section, same schedule slot, same date."
       ],
       "expected": [
-        "V1–V3 resolve to the same card (ok/duplicate, never unknown_card).",
-        "V4 normalises to an empty string and returns unknown_card."
+        "The same session_id is returned and closed_at is null.",
+        "The Present row is unchanged; no duplicate attendance rows."
+      ],
+      "team": "3B"
+    },
+    {
+      "id": "TC-26",
+      "req": "REQ-05",
+      "technique": "EP",
+      "title": "Non-owner cannot open a mode on a section they do not own",
+      "group": "Sessions & room modes",
+      "preconditions": [
+        "Section 96001 is owned by another instructor account.",
+        "The execution account is signed in."
+      ],
+      "steps": [
+        "Call start_attendance for section 96001 with the execution account JWT.",
+        "Query room_modes for 96001."
+      ],
+      "data": [
+        "course_stubcode=96001 · caller=non-owner"
+      ],
+      "expected": [
+        "HTTP 403 forbidden.",
+        "No room_modes row is created for 96001."
+      ],
+      "team": "3B"
+    },
+    {
+      "id": "TC-27",
+      "req": "REQ-11",
+      "technique": "EP",
+      "title": "Roster lists every active enrollment and shows its status",
+      "group": "Live attendance",
+      "preconditions": [
+        "Section 99801 has 3+ active enrollments and an open attendance session."
+      ],
+      "steps": [
+        "Tracking → select F1 Rerun 3B / 99801 (LEC).",
+        "Read the roster table."
+      ],
+      "data": [
+        "Enrolled students; some tapped, some not."
+      ],
+      "expected": [
+        "Every active student is listed with a Status column.",
+        "Never-tapped students show Absent."
+      ],
+      "team": "3B"
+    },
+    {
+      "id": "TC-28",
+      "req": "REQ-19",
+      "technique": "DT",
+      "title": "A tap with an invalid signature is still written to scan_logs",
+      "group": "Tap server function (simulated taps)",
+      "preconditions": [
+        "A room with an open attendance mode; a valid registered device."
+      ],
+      "steps": [
+        "Send a tap with a deliberately wrong signature.",
+        "Query scan_logs for that request."
+      ],
+      "data": [
+        "Valid payload, signature = 64 zero hex chars."
+      ],
+      "expected": [
+        "HTTP 401 invalid signature and one scan_logs row with result rejected."
+      ],
+      "team": "3B"
+    },
+    {
+      "id": "TC-29",
+      "req": "REQ-24",
+      "technique": "DT",
+      "title": "UID formatting variants resolve to the same card",
+      "group": "Tap server function (simulated taps)",
+      "preconditions": [
+        "A card enrolled in the open attendance section."
+      ],
+      "steps": [
+        "Tap lowercase, hyphen-, space-, and separator-only variants of the UID.",
+        "Read each result."
+      ],
+      "data": [
+        "e.g. f1x00003 · f1-x0-00-03 · \"f1 x0 00 03\" · \"::::\""
+      ],
+      "expected": [
+        "Non-hex chars stripped and uppercased; the variants resolve to the same card.",
+        "A separator-only variant normalises to empty → unknown_card."
       ],
       "team": "3B"
     }
   ],
   "teams": [
-    "3A",
     "3B"
   ]
 }

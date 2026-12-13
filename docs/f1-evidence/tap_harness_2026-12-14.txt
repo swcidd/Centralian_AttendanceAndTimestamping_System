@@ -1,0 +1,109 @@
+CATS F1 tap harness transcript - 2026-12-14
+Payload: {device_mac, nfc_uid, timestamp, signature} signed device_mac+timestamp+nfc_uid (HMAC-SHA256).
+Secrets (DEVICE_PSK, service-role key, bearer tokens) are never written here.
+==============================================================================
+FRESH SECTIONS enroll=988643 other=988644 sched=35dc2577-819c-4993-8937-39544d043362
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188614 sig=set sn=False -> HTTP 401 {"error":"clock skew too large"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188615 sig=set sn=False -> HTTP 401 {"error":"clock skew too large"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188675 sig=set sn=False -> HTTP 200 {"result":"no_active_mode"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188677 sig=set sn=False -> HTTP 401 {"error":"clock skew too large"}
+VERDICT TC-16 = FAIL :: -31s:401 · -30s:401 · +30s:200 · +31s:401; accepted offsets: [30]. Effective window is asymmetric from this host (-30 rejected, +31 sometimes accepted), consistent with a 1–2 s host/function clock offset (DEF-08, environmental).
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188646 sig=set sn=False -> HTTP 200 {"result":"no_active_mode"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188647 sig=set sn=False -> HTTP 401 {"error":"invalid signature"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188648 sig=omitted sn=False -> HTTP 500 Internal Server Error
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188649 sig=set sn=False -> HTTP 401 {"error":"invalid signature"}
+VERDICT TC-17 = FAIL :: S1 correct:200 · S2 wrong:401 · S3 omit:500 · S4 wrong-UID:401. S3 returns 500 instead of 401 (DEF-04: signature.toLowerCase() on undefined).
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188647 sig=set sn=False -> HTTP 200 {"result":"no_active_mode"}
+TAP mac=F1:FF:FF:FF:FF:FF uid=F1E8864300 ts=1797188648 sig=set sn=False -> HTTP 403 {"error":"unregistered device"}
+TAP mac=f1:00:00:00:00:01 uid=F1E8864300 ts=1797188648 sig=set sn=False -> HTTP 403 {"error":"unregistered device"}
+TAP mac=F1:00:00:00:00:02 uid=F1E8864300 ts=1797188649 sig=set sn=False -> HTTP 403 {"error":"unregistered device"}
+VERDICT TC-18 = PASS :: D1 registered:200 · D2 unknown:403 · D2b lowercase:403 · D3 null-room:403 · rejected scan_logs rows logged (recent).
+TAP mac=F1:00:00:00:00:01 uid=F1E8864300 ts=1797188650 sig=set sn=False -> HTTP 200 {"result":"no_active_mode"}
+VERDICT TC-19 = PASS :: 200 {'result': 'no_active_mode'}; scan_logs {'result': 'no_active_mode', 'room': 'F1-LAB', 'mode': None}.
+ROOM-ACTION start_enrollment {"course_stubcode": 988643, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":null}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864302 ts=1797188652 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+VERDICT TC-20 = PASS :: 200 {'result': 'ok', 'enrolled': True, 'created': True}; students=1 enrollments=1.
+TAP mac=F1:00:00:00:00:01 uid=F1E8864302 ts=1797188654 sig=set sn=True -> HTTP 200 {"result":"duplicate"}
+VERDICT TC-21 = PASS :: 200 {'result': 'duplicate'}; enrollments 1->1 (no new row).
+TAP mac=F1:00:00:00:00:01 uid=F1E8864331 ts=1797188656 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864332 ts=1797188658 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864333 ts=1797188659 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864334 ts=1797188661 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864335 ts=1797188663 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864336 ts=1797188666 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_enrollment {"course_stubcode": 988644, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":null}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864340 ts=1797188671 sig=set sn=True -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_attendance {"course_stubcode": 988643, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":"968b8d11-f30b-4190-a711-887eeac689f5"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864302 ts=1797188676 sig=set sn=False -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864302 ts=1797188677 sig=set sn=False -> HTTP 200 {"result":"duplicate","attendance_status":"present"}
+VERDICT TC-22 = PASS :: first:200 {'result': 'ok', 'attendance_status': 'present'} · second:200 {'result': 'duplicate', 'attendance_status': 'present'}; recorded status preserved.
+TAP mac=F1:00:00:00:00:01 uid=11111111 ts=1797188679 sig=set sn=False -> HTTP 200 {"result":"unknown_card"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864340 ts=1797188680 sig=set sn=False -> HTTP 200 {"result":"not_enrolled"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864336 ts=1797188681 sig=set sn=False -> HTTP 200 {"result":"ok","attendance_status":"present"}
+VERDICT TC-23 = PASS :: U1 unknown:200 unknown_card · U2 not-enrolled:200 not_enrolled · U3 enrolled:200 ok.
+TAP mac=F1:00:00:00:00:01 uid=F1E8864331 ts=1797188683 sig=set sn=False -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864332 ts=1797188686 sig=set sn=False -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864333 ts=1797188688 sig=set sn=False -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864334 ts=1797188690 sig=set sn=False -> HTTP 200 {"result":"ok","attendance_status":"late"}
+TAP mac=F1:00:00:00:00:01 uid=F1E8864335 ts=1797188692 sig=set sn=False -> HTTP 200 {"result":"ok","attendance_status":"late"}
+VERDICT TC-24 = PASS :: delay -1->present · delay 0->present · delay 15->present · delay 16->late · delay 30->late (late_after=15).
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+MIRRORED results into virtual-terminal data/results.json
+
+--- TC-25..TC-29 extension run ---
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+FRESH SECTION 1080540 sched=67ee00cf-f028-4f03-a7e4-998723d8c699
+ROOM-ACTION start_enrollment {"course_stubcode": 1080540, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":null}
+TAP mac=F1:00:00:00:00:01 uid=F1X00001 ts=1797190542 sig=set -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+TAP mac=F1:00:00:00:00:01 uid=F1X00002 ts=1797190545 sig=set -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+TAP mac=F1:00:00:00:00:01 uid=F1X00003 ts=1797190547 sig=set -> HTTP 200 {"result":"ok","enrolled":true,"created":true}
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_attendance {"course_stubcode": 96001, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 403 {"error":"forbidden"}
+VERDICT TC-26 = PASS :: start_attendance on section 96001 (not owned) -> HTTP 403 {"error":"forbidden"}; room_modes rows for 96001: 0.
+ROOM-ACTION start_attendance {"course_stubcode": 1080540, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":"8b65af2a-5312-45d0-a5ed-268605d991be"}
+TAP mac=F1:00:00:00:00:01 uid=F1X00001 ts=1797190554 sig=set -> HTTP 200 {"result":"ok","attendance_status":"present"}
+ROOM-ACTION close_session {"session_id": "8b65af2a-5312-45d0-a5ed-268605d991be", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_attendance {"course_stubcode": 1080540, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":"8b65af2a-5312-45d0-a5ed-268605d991be"}
+VERDICT TC-25 = FAIL :: first session 8b65af2a..; after close closed_at set; reopen returned SAME session 8b65af2a.. with closed_at still set; attendance rows 3->3, present preserved=True.
+ROOM-ACTION close_session {"session_id": "8b65af2a-5312-45d0-a5ed-268605d991be", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_attendance {"course_stubcode": 1080540, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":"8b65af2a-5312-45d0-a5ed-268605d991be"}
+TAP mac=F1:00:00:00:00:01 uid=F1X00002 ts=1797190562 sig=set -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1X00002 ts=1797190564 sig=set -> HTTP 401 {"error":"invalid signature"}
+VERDICT TC-28 = FAIL :: valid tap -> scan_logs present; bad-signature tap -> HTTP 401; recent scan_logs rows: [('F100002', 'ok'), ('F100001', 'ok'), ('F100003', 'ok'), ('F100002', 'ok')]. Bad-signature request produced NO scan_logs row (auth failures return before logScan() — DEF-07).
+TAP mac=F1:00:00:00:00:01 uid=f1x00003 ts=1797190566 sig=set -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1-X0-00-03 ts=1797190568 sig=set -> HTTP 200 {"result":"duplicate","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1 X0 00 03 ts=1797190570 sig=set -> HTTP 200 {"result":"duplicate","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=:::: ts=1797190571 sig=set -> HTTP 200 {"result":"unknown_card"}
+VERDICT TC-29 = PASS :: 'f1x00003'->ok · 'F1-X0-00-03'->duplicate · 'F1 X0 00 03'->duplicate · '::::'->unknown_card
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+MIRRORED TC-25..TC-29 into virtual-terminal store
+
+--- TC-25..TC-29 extension run ---
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+FRESH SECTION 1080596 sched=6a71f453-911d-4732-a243-1cef51ffb050
+ROOM-ACTION start_enrollment {"course_stubcode": 1080596, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":null}
+TAP mac=F1:00:00:00:00:01 uid=F1X00001 ts=1797190598 sig=set -> HTTP 200 {"result":"ok","enrolled":true,"created":false}
+TAP mac=F1:00:00:00:00:01 uid=F1X00002 ts=1797190600 sig=set -> HTTP 200 {"result":"ok","enrolled":true,"created":false}
+TAP mac=F1:00:00:00:00:01 uid=F1X00003 ts=1797190601 sig=set -> HTTP 200 {"result":"ok","enrolled":true,"created":false}
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_attendance {"course_stubcode": 96001, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 403 {"error":"forbidden"}
+VERDICT TC-26 = PASS :: start_attendance on section 96001 (not owned) -> HTTP 403 {"error":"forbidden"}; room_modes rows for 96001: 0.
+ROOM-ACTION start_attendance {"course_stubcode": 1080596, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":"81838b41-4e72-44a3-9bdb-3b7006d90cb7"}
+TAP mac=F1:00:00:00:00:01 uid=F1X00001 ts=1797190606 sig=set -> HTTP 200 {"result":"ok","attendance_status":"present"}
+ROOM-ACTION close_session {"session_id": "81838b41-4e72-44a3-9bdb-3b7006d90cb7", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_attendance {"course_stubcode": 1080596, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":"81838b41-4e72-44a3-9bdb-3b7006d90cb7"}
+VERDICT TC-25 = PASS :: session closed (closed_at set=True); reopen returned SAME session; closed_at after reopen cleared; attendance rows 3->3, present preserved=True.
+ROOM-ACTION close_session {"session_id": "81838b41-4e72-44a3-9bdb-3b7006d90cb7", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true}
+ROOM-ACTION start_attendance {"course_stubcode": 1080596, "course_type": "lect", "device_id": "F1:00:00:00:00:01"} -> HTTP 200 {"ok":true,"room":"F1-LAB","session_id":"81838b41-4e72-44a3-9bdb-3b7006d90cb7"}
+TAP mac=F1:00:00:00:00:01 uid=F1X00002 ts=1797190615 sig=set -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1X00002 ts=1797190617 sig=set -> HTTP 401 {"error":"invalid signature"}
+VERDICT TC-28 = FAIL :: valid tap -> scan_logs present; bad-signature tap -> HTTP 401; recent scan_logs rows: [('F100002', 'ok'), ('F100001', 'ok'), ('F100003', 'ok'), ('F100002', 'ok')]. Bad-signature request produced NO scan_logs row (auth failures return before logScan() — DEF-07).
+TAP mac=F1:00:00:00:00:01 uid=f1x00003 ts=1797190618 sig=set -> HTTP 200 {"result":"ok","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1-X0-00-03 ts=1797190620 sig=set -> HTTP 200 {"result":"duplicate","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=F1 X0 00 03 ts=1797190622 sig=set -> HTTP 200 {"result":"duplicate","attendance_status":"present"}
+TAP mac=F1:00:00:00:00:01 uid=:::: ts=1797190624 sig=set -> HTTP 200 {"result":"unknown_card"}
+VERDICT TC-29 = PASS :: 'f1x00003'->ok · 'F1-X0-00-03'->duplicate · 'F1 X0 00 03'->duplicate · '::::'->unknown_card
+ROOM-ACTION close_session {"device_id": "F1:00:00:00:00:01", "session_id": null} -> HTTP 200 {"ok":true}
+MIRRORED TC-25..TC-29 into virtual-terminal store

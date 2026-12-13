@@ -32,7 +32,7 @@ const state = {
   busy: false,
   cases: [],
   results: {},
-  filters: { team: "all", group: "all", status: "all" },
+  filters: { team: "all", group: "all", status: "all", search: "" },
   activeCase: null,
   lastOutcome: null,
 };
@@ -984,10 +984,25 @@ function renderCases() {
   const list = $("caseList");
   list.replaceChildren();
 
+  const search = state.filters.search.trim().toLowerCase();
   const visible = state.cases.filter((tc) => {
     if (state.filters.team !== "all" && tc.team !== state.filters.team) return false;
     if (state.filters.group !== "all" && tc.group !== state.filters.group) return false;
     if (state.filters.status !== "all" && caseStatus(tc.id) !== state.filters.status) return false;
+    if (search) {
+      const haystack = [
+        tc.id,
+        tc.title,
+        tc.group,
+        tc.req,
+        tc.technique,
+        ...(tc.steps || []),
+        ...(tc.expected || []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
     return true;
   });
 
@@ -1001,10 +1016,27 @@ function renderCases() {
 function refreshCase(id) {
   const tc = state.cases.find((c) => c.id === id);
   const current = document.getElementById(`case-${id}`);
+  const search = state.filters.search.trim().toLowerCase();
+  let matchesSearch = true;
+  if (search) {
+    const haystack = [
+      tc?.id,
+      tc?.title,
+      tc?.group,
+      tc?.req,
+      tc?.technique,
+      ...(tc?.steps || []),
+      ...(tc?.expected || []),
+    ]
+      .join(" ")
+      .toLowerCase();
+    matchesSearch = haystack.includes(search);
+  }
   const filteredOut =
     (state.filters.team !== "all" && tc?.team !== state.filters.team) ||
     (state.filters.status !== "all" && caseStatus(id) !== state.filters.status) ||
-    (state.filters.group !== "all" && tc?.group !== state.filters.group);
+    (state.filters.group !== "all" && tc?.group !== state.filters.group) ||
+    !matchesSearch;
 
   if (!tc || !current || filteredOut) {
     renderCases();
@@ -1179,6 +1211,25 @@ function wire() {
   $("exportJsonBtn").addEventListener("click", () => exportResults("json"));
   $("exportCsvBtn").addEventListener("click", () => exportResults("csv"));
   $("resetResultsBtn").addEventListener("click", resetResults);
+
+  const searchInput = $("caseSearch");
+  const searchClear = $("caseSearchClear");
+  function toggleSearchClear() {
+    searchClear.classList.toggle("is-hidden", !searchInput.value.trim());
+  }
+  searchInput.addEventListener("input", () => {
+    state.filters.search = searchInput.value;
+    toggleSearchClear();
+    renderCases();
+  });
+  searchClear.addEventListener("click", () => {
+    searchInput.value = "";
+    state.filters.search = "";
+    toggleSearchClear();
+    renderCases();
+    searchInput.focus();
+  });
+  toggleSearchClear();
 
   $("casePassBtn").addEventListener("click", () => recordFromBanner("pass"));
   $("caseFailBtn").addEventListener("click", () => recordFromBanner("fail"));

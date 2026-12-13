@@ -432,6 +432,17 @@
           </div>
 
           <div class="case-filters">
+            <div class="search-filter">
+              <label for="caseSearch" class="visually-hidden">Search test cases</label>
+              <input
+                id="caseSearch"
+                type="search"
+                placeholder="Search by case code, title, requirement, or module…"
+                aria-label="Search test cases"
+                value=""
+              />
+              <button id="caseSearchClear" class="button ghost small" type="button" aria-label="Clear search">×</button>
+            </div>
             <div id="teamFilter" class="filter-group" role="group" aria-label="Filter by team"></div>
             <div id="groupFilter" class="filter-group" role="group" aria-label="Filter by module"></div>
             <div id="statusFilter" class="filter-group" role="group" aria-label="Filter by result"></div>
